@@ -6,7 +6,7 @@
 
 ## 1. Executive Summary & Project Overview (ภาพรวมโครงการ)
 
-**OpensshUI** เป็นเว็บแอปพลิเคชันที่พัฒนาด้วย **ASP.NET Core (.NET 8)** และ **Blazor Interactive Server** สำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows โดยเฉพาะ
+**OpensshUI** เป็นเว็บแอปพลิเคชันที่พัฒนาด้วย **ASP.NET Core (.NET 10 LTS)** และ **Blazor Interactive Server** สำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows โดยเฉพาะ
 
 ### Core Responsibilities (ขอบเขตหน้าที่หลัก)
 1. **User Management:** จัดการ Local Windows Users, การกำหนด Home Directory, Chroot Directory, Quota, และสถานะการเปิด/ปิดบัญชี
@@ -29,7 +29,7 @@
 โปรเจกต์นี้ใช้รูปแบบ **Hybrid Monolith (Clean Service Layer)** เพื่อความคล่องตัว ดูแลรักษาง่าย และไม่มีความซับซ้อนเกินจำเป็นของ Microservices หรือ Multi-project ที่แยกย่อยเกินไป
 
 ```
-OpensshUI (Root Project - net8.0-windows)
+OpensshUI (Root Project - net10.0-windows)
 ├── Components/             # Blazor Interactive Server UI
 │   ├── Layout/             # MainLayout, NavMenu, Scoped CSS
 │   ├── Pages/              # Page components

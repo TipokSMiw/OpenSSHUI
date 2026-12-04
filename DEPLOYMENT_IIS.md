@@ -9,7 +9,7 @@
 2. [Checklist สิ่งที่ต้องเตรียมล่วงหน้า](#2-checklist-สิ่งที่ต้องเตรียมล่วงหน้า)
 3. [ขั้นตอนที่ 1: ติดตั้งและตั้งค่า Windows OpenSSH Server & ssh-agent](#ขั้นตอนที่-1-ติดตั้งและตั้งค่า-windows-openssh-server--ssh-agent)
 4. [ขั้นตอนที่ 2: ติดตั้ง IIS และ WebSocket Protocol](#ขั้นตอนที่-2-ติดตั้ง-iis-และ-websocket-protocol)
-5. [ขั้นตอนที่ 3: ติดตั้ง .NET 8 Hosting Bundle](#ขั้นตอนที่-3-ติดตั้ง-net-8-hosting-bundle)
+5. [ขั้นตอนที่ 3: ติดตั้ง .NET 10 Hosting Bundle](#ขั้นตอนที่-3-ติดตั้ง-net-10-hosting-bundle)
 6. [ขั้นตอนที่ 4: Publish แอปพลิเคชัน OpensshUI ลง Drive D:](#ขั้นตอนที่-4-publish-แอปพลิเคชัน-opensshui-ลง-drive-d)
 7. [ขั้นตอนที่ 5: ติดตั้ง Website และ Application Pool บน IIS](#ขั้นตอนที่-5-ติดตั้ง-website-และ-application-pool-บน-iis)
 8. [ขั้นตอนที่ 6: กำหนดสิทธิ์ NTFS Permissions บน Drive D:](#ขั้นตอนที่-6-กำหนดสิทธิ์-ntfs-permissions-บน-drive-d)
@@ -35,7 +35,7 @@
         ▼
 [IIS 10.0+ Web Server]
   └── Application Pool (Identity: LocalSystem หรือ Local Admin Account)
-        └── ASP.NET Core Module v2 (.NET 8 Runtime)
+        └── ASP.NET Core Module v2 (.NET 10 Runtime)
               └── OpensshUI (Path: D:\inetpub\OpensshUI)
                     ├── จัดการ Local Windows Users (net.exe / AD)
                     ├── ควบคุม Windows Services (sshd, ssh-agent)
@@ -54,7 +54,7 @@
 
 - [ ] บัญชี Administrator บนเครื่อง Windows Server
 - [ ] มี Drive `D:` พร้อมใช้งานและมีพื้นที่ว่างเพียงพอ
-- [ ] ไฟล์ติดตั้ง [.NET 8.0 Hosting Bundle](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [ ] ไฟล์ติดตั้ง [.NET 10.0 Hosting Bundle](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [ ] ติดตั้ง OpenSSH Server Feature บน Windows Server
 - [ ] ติดตั้ง IIS และเปิด Feature WebSocket Protocol
 - [ ] ไฟล์ Publish ของ OpensshUI
@@ -107,9 +107,9 @@ Install-WindowsFeature -Name Web-Server, Web-WebSockets, Web-Mgmt-Tools -Include
 
 ---
 
-## ขั้นตอนที่ 3: ติดตั้ง .NET 8 Hosting Bundle
+## ขั้นตอนที่ 3: ติดตั้ง .NET 10 Hosting Bundle
 
-1. ดาวน์โหลด **.NET 8.0 Hosting Bundle** (เลือกเวอร์ชัน Windows Hosting Bundle เช่น `dotnet-hosting-8.0.x-win.exe`)
+1. ดาวน์โหลด **.NET 10.0 Hosting Bundle** (เลือกเวอร์ชัน Windows Hosting Bundle เช่น `dotnet-hosting-10.0.15-win.exe`)
 2. รันไฟล์ติดตั้งบน Windows Server แล้วกด Install จนเสร็จสมบูรณ์
 3. สั่ง Restart IIS เพื่อให้ IIS โหลดโมดูล `AspNetCoreModuleV2`:
    ```powershell
@@ -126,7 +126,7 @@ Install-WindowsFeature -Name Web-Server, Web-WebSockets, Web-Mgmt-Tools -Include
 
 ## ขั้นตอนที่ 4: Publish แอปพลิเคชัน OpensshUI ลง Drive D:
 
-ที่เครื่องสำหรับพัฒนา (หรือเครื่องที่ติดตั้ง .NET 8 SDK) รันคำสั่ง Publish เพื่อเตรียมชุดไฟล์สำหรับ Deploy:
+ที่เครื่องสำหรับพัฒนา (หรือเครื่องที่ติดตั้ง .NET 10 SDK) รันคำสั่ง Publish เพื่อเตรียมชุดไฟล์สำหรับ Deploy:
 
 ```powershell
 # รันคำสั่ง Publish ในระดับโฟลเดอร์โปรเจกต์ OpensshUI
@@ -275,8 +275,8 @@ icacls "C:\ProgramData\ssh" /grant "SYSTEM:(OI)(CI)F" /grant "Administrators:(OI
 ## 10. การแก้ไขปัญหาที่พบบ่อย (Troubleshooting)
 
 ### ปัญหาที่ 1: HTTP Error 500.19 - Internal Server Error
-* **สาเหตุ:** ยังไม่ได้ติดตั้ง .NET 8 Hosting Bundle ทำให้ IIS ไม่เข้าใจ Tag `<aspNetCore>` ในไฟล์ `web.config`
-* **วิธีแก้:** ติดตั้ง [.NET 8 Hosting Bundle](https://dotnet.microsoft.com/download/dotnet/8.0) แล้วรัน `net stop was /y` และ `net start w3svc`
+* **สาเหตุ:** ยังไม่ได้ติดตั้ง .NET 10 Hosting Bundle ทำให้ IIS ไม่เข้าใจ Tag `<aspNetCore>` ในไฟล์ `web.config`
+* **วิธีแก้:** ติดตั้ง [.NET 10 Hosting Bundle](https://dotnet.microsoft.com/download/dotnet/10.0) แล้วรัน `net stop was /y` และ `net start w3svc`
 
 ### ปัญหาที่ 2: HTTP Error 500.30 - ASP.NET Core App Failed to Start
 * **สาเหตุ:** แอปพลิเคชันเริ่มทำงานไม่สำเร็จ มักเกิดจากสิทธิ์การเข้าถึงโฟลเดอร์ `app_data` บน Drive D: หรือขาดไฟล์ Dependencies
@@ -384,7 +384,7 @@ if (-not (Get-NetFirewallRule -Name "OpensshUI-Web-TCP" -ErrorAction SilentlyCon
 Write-Host "`n==========================================================" -ForegroundColor Green
 Write-Host "  เตรียมระบบเบื้องต้นบนไดรฟ์ $TargetDrive สำเร็จเรียบร้อย!   " -ForegroundColor Green
 Write-Host "  ขั้นตอนต่อไป:                                              " -ForegroundColor White
-Write-Host "  1. ติดตั้ง .NET 8.0 Hosting Bundle                         " -ForegroundColor White
+Write-Host "  1. ติดตั้ง .NET 10.0 Hosting Bundle                        " -ForegroundColor White
 Write-Host "  2. นำไฟล์ที่ Publish มาวางที่ $AppDirectory                   " -ForegroundColor White
 Write-Host "  3. ตรวจสอบไฟล์ appsettings.json ให้ SftpRoot เป็น $SftpRootDirectory" -ForegroundColor White
 Write-Host "  4. สร้าง Application Pool (LocalSystem) และ Website บน IIS " -ForegroundColor White

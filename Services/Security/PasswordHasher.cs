@@ -10,14 +10,16 @@ public static class PasswordHasher
 
     public static string HashPassword(string password)
     {
-        using var algorithm = new Rfc2898DeriveBytes(
+        var saltBytes = RandomNumberGenerator.GetBytes(SaltSize);
+        var keyBytes = Rfc2898DeriveBytes.Pbkdf2(
             password,
-            SaltSize,
+            saltBytes,
             Iterations,
-            HashAlgorithmName.SHA256);
+            HashAlgorithmName.SHA256,
+            KeySize);
 
-        var key = Convert.ToBase64String(algorithm.GetBytes(KeySize));
-        var salt = Convert.ToBase64String(algorithm.Salt);
+        var key = Convert.ToBase64String(keyBytes);
+        var salt = Convert.ToBase64String(saltBytes);
 
         return $"{Iterations}.{salt}.{key}";
     }
@@ -40,13 +42,13 @@ public static class PasswordHasher
             var key = Convert.FromBase64String(parts[2]);
             if (salt.Length != SaltSize || key.Length != KeySize) return false;
 
-            using var algorithm = new Rfc2898DeriveBytes(
+            var keyToCheck = Rfc2898DeriveBytes.Pbkdf2(
                 password,
                 salt,
                 iterations,
-                HashAlgorithmName.SHA256);
+                HashAlgorithmName.SHA256,
+                KeySize);
 
-            var keyToCheck = algorithm.GetBytes(KeySize);
             return CryptographicOperations.FixedTimeEquals(key, keyToCheck);
         }
         catch (FormatException)
