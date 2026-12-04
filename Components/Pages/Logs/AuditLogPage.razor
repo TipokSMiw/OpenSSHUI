@@ -11,52 +11,55 @@
     <!-- Standardized Page Header -->
     <div class="page-header">
         <div>
-            <h3 class="page-title">
-                <i class="bi bi-journal-text text-primary"></i>
+            <h1 class="page-title">
+                <i class="bi bi-journal-text text-primary" aria-hidden="true"></i>
                 <span>@L["Audit.Title"]</span>
-            </h3>
+            </h1>
             <p class="text-muted small mb-0">@L["Audit.Subtitle"]</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadLogs">
-                <i class="bi bi-arrow-clockwise"></i>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadLogs" disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin-icon" : "")" aria-hidden="true"></i>
                 <span>@L["Home.RefreshBtn"]</span>
             </button>
         </div>
     </div>
 
     <!-- Filters -->
-    <div class="card border-0 shadow-sm rounded-3 mb-3">
+    <div class="card mb-3">
         <div class="card-body py-2.5 px-3">
             <div class="row g-2 align-items-end">
                 <div class="col-md-3">
-                    <label class="form-label small fw-bold mb-1">@L["Audit.FilterAction"]</label>
+                    <label for="audit-filter-action" class="form-label-std mb-1">@L["Audit.FilterAction"]</label>
                     <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                        <input type="text" class="form-control border-start-0" placeholder="@L["Audit.FilterActionPlaceholder"]" @bind="filterAction" @bind:event="oninput" />
+                        <span class="input-group-text bg-white border-end-0 text-muted" aria-hidden="true"><i class="bi bi-search"></i></span>
+                        <input id="audit-filter-action" type="text" class="form-control border-start-0" placeholder="@L["Audit.FilterActionPlaceholder"]" @bind="filterAction" @bind:event="oninput" />
                     </div>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label small fw-bold mb-1">@L["Audit.FilterOperator"]</label>
-                    <input type="text" class="form-control form-control-sm" placeholder="@L["Audit.FilterOperatorPlaceholder"]" @bind="filterOperator" @bind:event="oninput" />
+                    <label for="audit-filter-operator" class="form-label-std mb-1">@L["Audit.FilterOperator"]</label>
+                    <input id="audit-filter-operator" type="text" class="form-control form-control-sm" placeholder="@L["Audit.FilterOperatorPlaceholder"]" @bind="filterOperator" @bind:event="oninput" />
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label small fw-bold mb-1">@L["Audit.FromDate"]</label>
-                    <input type="date" class="form-control form-control-sm" @bind="fromDate" />
+                    <label for="audit-from-date" class="form-label-std mb-1">@L["Audit.FromDate"]</label>
+                    <input id="audit-from-date" type="date" class="form-control form-control-sm tabular-nums" @bind="fromDate" />
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label small fw-bold mb-1">@L["Audit.ToDate"]</label>
-                    <input type="date" class="form-control form-control-sm" @bind="toDate" />
+                    <label for="audit-to-date" class="form-label-std mb-1">@L["Audit.ToDate"]</label>
+                    <input id="audit-to-date" type="date" class="form-control form-control-sm tabular-nums" @bind="toDate" />
                 </div>
                 <div class="col-md-2 d-flex align-items-center justify-content-end gap-1.5">
                     @if (HasActiveFilter)
                     {
-                        <button class="btn btn-outline-secondary btn-sm" title="@L["Audit.ClearFilters"]" @onclick="ClearFilters">
-                            <i class="bi bi-x-circle"></i>
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                title="@L["Audit.ClearFilters"]"
+                                aria-label="@L["Audit.ClearFilters"]"
+                                @onclick="ClearFilters">
+                            <i class="bi bi-x-circle" aria-hidden="true"></i>
                         </button>
                     }
-                    <button class="btn btn-primary btn-sm flex-grow-1 justify-content-center" @onclick="LoadLogs">
-                        <i class="bi bi-funnel-fill"></i>
+                    <button type="button" class="btn btn-primary btn-sm flex-grow-1 justify-content-center" @onclick="LoadLogs" disabled="@isLoading">
+                        <i class="bi bi-funnel-fill" aria-hidden="true"></i>
                         <span>@L["Audit.FilterBtn"]</span>
                     </button>
                 </div>
@@ -65,27 +68,34 @@
     </div>
 
     <!-- Logs Table -->
-    <div class="card border-0 shadow-sm rounded-3">
+    <div class="card">
         <div class="card-body p-0">
-            @if (logs == null)
+            @if (isLoading && logs == null)
             {
-                <div class="text-center py-5">
-                    <span class="spinner-border spinner-border-sm text-primary"></span>
-                    <p class="text-muted small mt-2 mb-0">@L["Audit.Loading"]</p>
-                </div>
+                <UiTableSkeleton Rows="6" Columns="6" AriaLabel="@L["Audit.Loading"]" />
             }
-            else if (logs.Count == 0)
+            else if (logs == null || logs.Count == 0)
             {
-                <div class="text-center text-muted py-5">
-                    <i class="bi bi-journal-x fs-1 d-block mb-2"></i>
-                    <p class="mb-0">@L["Audit.Empty"]</p>
-                </div>
+                @if (HasActiveFilter)
+                {
+                    <UiEmptyState IconClass="bi-funnel"
+                                  Title="@L["Common.NoFilterMatchTitle"]"
+                                  Description="@L["Common.NoFilterMatchDesc"]"
+                                  ActionText="@L["Common.ClearFilters"]"
+                                  ActionIconClass="bi-x-circle"
+                                  ActionButtonClass="btn-outline-secondary"
+                                  OnAction="ClearFilters" />
+                }
+                else
+                {
+                    <UiEmptyState IconClass="bi-journal-x" Title="@L["Audit.Empty"]" />
+                }
             }
             else
             {
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0 small">
-                        <thead class="table-light text-muted">
+                    <table class="table ui-table table-hover align-middle mb-0 small">
+                        <thead>
                             <tr>
                                 <th class="ps-3" style="width: 170px;">@L["Audit.ColTime"]</th>
                                 <th style="width: 170px;">ACTION</th>
@@ -99,7 +109,7 @@
                             @foreach (var log in logs)
                             {
                                 <tr>
-                                    <td class="ps-3 text-nowrap text-muted font-monospace">
+                                    <td class="ps-3 text-nowrap text-muted font-monospace tabular-nums">
                                         @log.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")
                                     </td>
                                     <td>
@@ -110,23 +120,25 @@
                                     <td>
                                         @if (log.IsSuccess)
                                         {
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle">
-                                                <i class="bi bi-check-circle-fill"></i>
+                                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                                                <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
                                                 <span>@L["Home.Success"]</span>
                                             </span>
                                         }
                                         else
                                         {
-                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                                                <i class="bi bi-x-circle-fill"></i>
+                                            <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                                                <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
                                                 <span>@L["Home.Failed"]</span>
                                             </span>
                                         }
                                     </td>
                                     <td class="text-end pe-3">
                                         <div class="action-bar">
-                                            <button class="btn btn-outline-secondary btn-sm py-0.5 px-2" title="@L["Audit.ViewTooltip"]" @onclick="() => selectedLog = log">
-                                                <i class="bi bi-eye"></i>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2"
+                                                    title="@L["Audit.ViewTooltip"]"
+                                                    @onclick="() => selectedLog = log">
+                                                <i class="bi bi-eye" aria-hidden="true"></i>
                                                 <span>@L["Audit.ViewBtn"]</span>
                                             </button>
                                         </div>
@@ -142,65 +154,59 @@
 </div>
 
 <!-- Modal: Log Details -->
-@if (selectedLog != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-journal-text text-primary"></i>
-                        <span>@L.Get("Audit.ModalTitle", selectedLog.Id)</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => selectedLog = null"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <div class="mb-3">
-                        <span class="small text-muted d-block">@L["Audit.ModalTime"]</span>
-                        <strong class="font-monospace">@selectedLog.Timestamp.ToString("u")</strong>
-                        <span class="text-muted small font-monospace"> (@selectedLog.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss"))</span>
-                    </div>
-                    <div class="mb-3">
-                        <span class="small text-muted d-block mb-1">@L["Audit.ModalAction"]</span>
-                        <span class="badge @GetActionBadgeClass(selectedLog.Action) font-monospace">@selectedLog.Action</span>
-                    </div>
-                    <div class="mb-3">
-                        <span class="small text-muted d-block">@L["Audit.ModalOperator"]</span>
-                        <strong>@selectedLog.Operator</strong>
-                        @if (!string.IsNullOrEmpty(selectedLog.ClientIp))
-                        {
-                            <span class="badge bg-light text-dark border ms-2 font-monospace">IP: @selectedLog.ClientIp</span>
-                        }
-                    </div>
-                    <div class="mb-3">
-                        <span class="small text-muted d-block mb-1">@L["Audit.ModalStatus"]</span>
-                        @if (selectedLog.IsSuccess)
-                        {
-                            <span class="badge bg-success-subtle text-success border border-success-subtle">
-                                <i class="bi bi-check-circle-fill"></i>
-                                <span>@L["Audit.StatusSuccess"]</span>
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                                <i class="bi bi-x-circle-fill"></i>
-                                <span>@L["Audit.StatusFailed"]</span>
-                            </span>
-                        }
-                    </div>
-                    <div>
-                        <span class="small text-muted d-block mb-1">@L["Audit.ModalDetails"]</span>
-                        <pre class="bg-light border p-3 rounded text-break small mb-0 font-monospace">@selectedLog.Details</pre>
-                    </div>
-                </div>
-                <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => selectedLog = null">@L["Audit.CloseModal"]</button>
-                </div>
+<UiModal IsOpen="@(selectedLog != null)"
+         Title="@(selectedLog != null ? L.Get("Audit.ModalTitle", selectedLog.Id) : "")"
+         IconClass="bi-journal-text"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-md"
+         OnClose="() => selectedLog = null">
+    <ChildContent>
+        @if (selectedLog != null)
+        {
+            <div class="mb-3">
+                <span class="small text-muted d-block">@L["Audit.ModalTime"]</span>
+                <strong class="font-monospace tabular-nums">@selectedLog.Timestamp.ToString("u")</strong>
+                <span class="text-muted small font-monospace tabular-nums"> (@selectedLog.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss"))</span>
             </div>
-        </div>
-    </div>
-}
+            <div class="mb-3">
+                <span class="small text-muted d-block mb-1">@L["Audit.ModalAction"]</span>
+                <span class="badge @GetActionBadgeClass(selectedLog.Action) font-monospace">@selectedLog.Action</span>
+            </div>
+            <div class="mb-3">
+                <span class="small text-muted d-block">@L["Audit.ModalOperator"]</span>
+                <strong>@selectedLog.Operator</strong>
+                @if (!string.IsNullOrEmpty(selectedLog.ClientIp))
+                {
+                    <span class="badge bg-light text-dark border ms-2 font-monospace tabular-nums">IP: @selectedLog.ClientIp</span>
+                }
+            </div>
+            <div class="mb-3">
+                <span class="small text-muted d-block mb-1">@L["Audit.ModalStatus"]</span>
+                @if (selectedLog.IsSuccess)
+                {
+                    <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                        <span>@L["Audit.StatusSuccess"]</span>
+                    </span>
+                }
+                else
+                {
+                    <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                        <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
+                        <span>@L["Audit.StatusFailed"]</span>
+                    </span>
+                }
+            </div>
+            <div>
+                <span class="small text-muted d-block mb-1">@L["Audit.ModalDetails"]</span>
+                <pre class="bg-light border p-3 rounded text-break small mb-0 font-monospace">@selectedLog.Details</pre>
+            </div>
+        }
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => selectedLog = null">@L["Audit.CloseModal"]</button>
+    </FooterContent>
+</UiModal>
 
 @code {
     private List<AuditLog>? logs;
@@ -209,6 +215,7 @@
     private DateTime? fromDate;
     private DateTime? toDate;
     private AuditLog? selectedLog;
+    private bool isLoading;
 
     private bool HasActiveFilter =>
         !string.IsNullOrWhiteSpace(filterAction) ||
@@ -239,23 +246,31 @@
     private async Task LoadLogs()
     {
         if (!SessionState.EnsureAuthenticated()) return;
-        logs = await AuditService.QueryLogsAsync(
-            action: string.IsNullOrWhiteSpace(filterAction) ? null : filterAction.Trim(),
-            op: string.IsNullOrWhiteSpace(filterOperator) ? null : filterOperator.Trim(),
-            from: fromDate?.ToUniversalTime(),
-            to: toDate?.AddDays(1).ToUniversalTime());
+        isLoading = true;
+        try
+        {
+            logs = await AuditService.QueryLogsAsync(
+                action: string.IsNullOrWhiteSpace(filterAction) ? null : filterAction.Trim(),
+                op: string.IsNullOrWhiteSpace(filterOperator) ? null : filterOperator.Trim(),
+                from: fromDate?.ToUniversalTime(),
+                to: toDate?.AddDays(1).ToUniversalTime());
+        }
+        finally
+        {
+            isLoading = false;
+        }
     }
 
     private string GetActionBadgeClass(string action)
     {
         if (action.StartsWith("USER_") || action.StartsWith("GROUP_"))
-            return "bg-primary-subtle text-primary border border-primary-subtle";
+            return "bg-primary-subtle text-primary-emphasis border border-primary-subtle";
         if (action.StartsWith("KEY_"))
             return "bg-warning-subtle text-warning-emphasis border border-warning-subtle";
         if (action.StartsWith("SERVICE_") || action.StartsWith("ZEROCONFIG_"))
             return "bg-info-subtle text-info-emphasis border border-info-subtle";
         if (action.StartsWith("FILE_") || action.StartsWith("FOLDER_"))
-            return "bg-success-subtle text-success border border-success-subtle";
+            return "bg-success-subtle text-success-emphasis border border-success-subtle";
         if (action.StartsWith("ADMIN_") || action.StartsWith("CONFIG_"))
             return "bg-dark-subtle text-dark-emphasis border border-dark-subtle";
         return "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle";

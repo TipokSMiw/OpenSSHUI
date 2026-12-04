@@ -4,156 +4,149 @@
 @inject ILocalizationService L
 @implements IDisposable
 
-@if (IsOpen)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.6);" role="dialog">
-        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-folder2-open text-primary"></i>
-                        <span>@L["FolderPicker.Title"]</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="Close"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <!-- Current Selected / Typed Path -->
-                    <div class="mb-3">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <label class="form-label small fw-bold mb-0">@L["FolderPicker.Step1"]</label>
-                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace" style="font-size: 0.7rem;">@L["FolderPicker.PathHint"]</span>
-                        </div>
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text bg-light"><i class="bi bi-folder-check text-primary"></i></span>
-                            <input type="text" class="form-control font-monospace" @bind="CurrentPath" @bind:event="oninput" @onkeyup="HandlePathKeyUp" placeholder="@L["FolderPicker.PathPlaceholder"]" />
-                            <button class="btn btn-outline-primary" type="button" @onclick="GoToCurrentPath" title="@L["FolderPicker.OpenPathTooltip"]">
-                                <i class="bi bi-arrow-right-circle"></i>
-                                <span>@L["FolderPicker.OpenPathBtn"]</span>
-                            </button>
-                        </div>
-                    </div>
+<UiModal IsOpen="IsOpen"
+         Title="@L["FolderPicker.Title"]"
+         IconClass="bi-folder2-open"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-lg"
+         OnClose="Close">
+    <ChildContent>
+        <!-- Current Selected / Typed Path -->
+        <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="folder-picker-path" class="form-label-std mb-0">@L["FolderPicker.Step1"]</label>
+                <span class="badge badge-micro bg-primary-subtle text-primary-emphasis border border-primary-subtle font-monospace">@L["FolderPicker.PathHint"]</span>
+            </div>
+            <div class="input-group input-group-sm">
+                <span class="input-group-text bg-light" aria-hidden="true"><i class="bi bi-folder-check text-primary"></i></span>
+                <input id="folder-picker-path" type="text" class="form-control font-monospace" @bind="CurrentPath" @bind:event="oninput" @onkeyup="HandlePathKeyUp" placeholder="@L["FolderPicker.PathPlaceholder"]" />
+                <button class="btn btn-outline-primary" type="button" @onclick="GoToCurrentPath" title="@L["FolderPicker.OpenPathTooltip"]">
+                    <i class="bi bi-arrow-right-circle" aria-hidden="true"></i>
+                    <span>@L["FolderPicker.OpenPathBtn"]</span>
+                </button>
+            </div>
+        </div>
 
-                    <!-- Drive Selection Buttons -->
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold mb-1">@L["FolderPicker.Step2"]</label>
-                        <div class="d-flex flex-wrap gap-2">
-                            @foreach (var drive in _availableDrives)
-                            {
-                                <button type="button"
-                                        class="btn btn-sm @(IsCurrentDrive(drive.FullPath) ? "btn-primary" : "btn-outline-primary")"
-                                        @onclick="() => NavigateTo(drive.FullPath)">
-                                    <i class="bi bi-hdd"></i>
-                                    <span>@drive.Name</span>
-                                </button>
-                            }
-                        </div>
-                    </div>
+        <!-- Drive Selection Buttons -->
+        <div class="mb-3">
+            <span class="form-label-std mb-1 d-block">@L["FolderPicker.Step2"]</span>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var drive in _availableDrives)
+                {
+                    <button type="button"
+                            class="btn btn-sm @(IsCurrentDrive(drive.FullPath) ? "btn-primary" : "btn-outline-primary")"
+                            @onclick="() => NavigateTo(drive.FullPath)">
+                        <i class="bi bi-hdd" aria-hidden="true"></i>
+                        <span>@drive.Name</span>
+                    </button>
+                }
+            </div>
+        </div>
 
-                    <!-- Directory Navigation Breadcrumbs -->
-                    <nav aria-label="breadcrumb">
-                        <ol class="breadcrumb bg-light border p-2 rounded small mb-2 align-items-center">
-                            <li class="breadcrumb-item">
-                                <a href="#" @onclick:preventDefault="true" class="text-decoration-none d-inline-flex align-items-center gap-1" @onclick="() => LoadDrives()">
-                                    <i class="bi bi-pc-display"></i>
-                                    <span>Computer</span>
-                                </a>
-                            </li>
-                            @foreach (var crumb in _breadcrumbs)
-                            {
-                                <li class="breadcrumb-item @(crumb.IsLast ? "active fw-semibold" : "")">
-                                    @if (!crumb.IsLast)
-                                    {
-                                        <a href="#" @onclick:preventDefault="true" class="text-decoration-none" @onclick="() => NavigateTo(crumb.Path)">@crumb.Name</a>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-dark fw-semibold">@crumb.Name</span>
-                                    }
-                                </li>
-                            }
-                        </ol>
-                    </nav>
-
-                    @if (!string.IsNullOrEmpty(_errorMessage))
-                    {
-                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-2">
-                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                            <div>@_errorMessage</div>
-                        </div>
-                    }
-
-                    <!-- Folder List Card with Integrated Subfolder Creator -->
-                    <div class="border rounded bg-white overflow-hidden">
-                        <div class="bg-light border-bottom px-2.5 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                            <span class="small fw-bold text-secondary d-inline-flex align-items-center gap-1">
-                                <i class="bi bi-diagram-2"></i>
-                                <span>@L.Get("FolderPicker.SubfoldersCount", _currentFolders.Count)</span>
-                            </span>
-                            <div class="input-group input-group-sm" style="max-width: 340px;">
-                                <input type="text" class="form-control" placeholder="@L["FolderPicker.NewFolderPlaceholder"]" @bind="_newFolderName" @bind:event="oninput" @onkeyup="HandleNewFolderKeyUp" />
-                                <button type="button" class="btn btn-outline-primary" @onclick="CreateNewFolder" disabled="@(string.IsNullOrWhiteSpace(_newFolderName) || string.IsNullOrWhiteSpace(CurrentPath))">
-                                    <i class="bi bi-folder-plus"></i>
-                                    <span>@L["FolderPicker.CreateFolder"]</span>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="p-2" style="max-height: 260px; overflow-y: auto;">
-                            @if (_currentFolders.Count == 0)
-                            {
-                                <div class="text-muted text-center py-4 small">
-                                    <i class="bi bi-folder2-open fs-2 d-block mb-2"></i>
-                                    <span>@L["FolderPicker.EmptyFolder"]</span>
-                                </div>
-                            }
-                            else
-                            {
-                                <div class="list-group list-group-flush">
-                                    @if (!string.IsNullOrEmpty(GetParentPath(CurrentPath)))
-                                    {
-                                        <button type="button" class="list-group-item list-group-item-action py-1.5 px-2.5 d-flex align-items-center gap-2 text-primary fw-semibold" @onclick="() => NavigateTo(GetParentPath(CurrentPath)!)">
-                                            <i class="bi bi-arrow-90deg-up"></i>
-                                            <span class="small font-monospace">@L["FolderPicker.ParentDir"]</span>
-                                        </button>
-                                    }
-                                    @foreach (var folder in _currentFolders)
-                                    {
-                                        <button type="button" class="list-group-item list-group-item-action py-1.5 px-2.5 d-flex align-items-center justify-content-between" @onclick="() => NavigateTo(folder.FullPath)">
-                                            <div class="d-flex align-items-center gap-2 text-truncate">
-                                                <i class="bi bi-folder-fill text-primary"></i>
-                                                <span class="small font-monospace">@folder.Name</span>
-                                            </div>
-                                            <i class="bi bi-chevron-right text-muted small"></i>
-                                        </button>
-                                    }
-                                </div>
-                            }
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
-                    <div class="small text-truncate" style="max-width: 60%;">
-                        @if (!string.IsNullOrWhiteSpace(CurrentPath))
+        <!-- Directory Navigation Breadcrumbs -->
+        <nav aria-label="Directory breadcrumb">
+            <ol class="breadcrumb bg-light border p-2 rounded small mb-2 align-items-center">
+                <li class="breadcrumb-item">
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none d-inline-flex align-items-center gap-1" @onclick="() => LoadDrives()">
+                        <i class="bi bi-pc-display" aria-hidden="true"></i>
+                        <span>Computer</span>
+                    </button>
+                </li>
+                @foreach (var crumb in _breadcrumbs)
+                {
+                    <li class="breadcrumb-item @(crumb.IsLast ? "active fw-semibold" : "")">
+                        @if (!crumb.IsLast)
                         {
-                            <span class="text-muted">@L["FolderPicker.WillSelect"] </span>
-                            <code class="fw-bold text-primary">@CurrentPath</code>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @onclick="() => NavigateTo(crumb.Path)">@crumb.Name</button>
                         }
                         else
                         {
-                            <span class="text-warning-emphasis">@L["FolderPicker.PromptSelect"]</span>
+                            <span class="text-dark fw-semibold">@crumb.Name</span>
                         }
-                    </div>
-                    <div class="d-flex align-items-center gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Close">@L["Common.Cancel"]</button>
-                        <button type="button" class="btn btn-primary btn-sm px-3" @onclick="ConfirmSelection" disabled="@(string.IsNullOrWhiteSpace(CurrentPath))">
-                            <i class="bi bi-check-lg"></i>
-                            <span>@L["FolderPicker.ConfirmBtn"]</span>
-                        </button>
-                    </div>
+                    </li>
+                }
+            </ol>
+        </nav>
+
+        @if (!string.IsNullOrEmpty(_errorMessage))
+        {
+            <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-2" role="alert">
+                <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                <div>@_errorMessage</div>
+            </div>
+        }
+
+        <!-- Folder List Card with Integrated Subfolder Creator -->
+        <div class="border rounded-3 bg-white overflow-hidden">
+            <div class="bg-light border-bottom px-2.5 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="small fw-bold text-secondary d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-diagram-2" aria-hidden="true"></i>
+                    <span>@L.Get("FolderPicker.SubfoldersCount", _currentFolders.Count)</span>
+                </span>
+                <div class="input-group input-group-sm" style="max-width: 340px;">
+                    <input type="text" class="form-control" aria-label="@L["FolderPicker.NewFolderPlaceholder"]" placeholder="@L["FolderPicker.NewFolderPlaceholder"]" @bind="_newFolderName" @bind:event="oninput" @onkeyup="HandleNewFolderKeyUp" />
+                    <button type="button" class="btn btn-outline-primary" @onclick="CreateNewFolder" disabled="@(string.IsNullOrWhiteSpace(_newFolderName) || string.IsNullOrWhiteSpace(CurrentPath))">
+                        <i class="bi bi-folder-plus" aria-hidden="true"></i>
+                        <span>@L["FolderPicker.CreateFolder"]</span>
+                    </button>
                 </div>
             </div>
+            <div class="p-2" style="max-height: 260px; overflow-y: auto;">
+                @if (_currentFolders.Count == 0)
+                {
+                    <div class="text-muted text-center py-4 small">
+                        <i class="bi bi-folder2-open fs-2 d-block mb-2" aria-hidden="true"></i>
+                        <span>@L["FolderPicker.EmptyFolder"]</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @if (!string.IsNullOrEmpty(GetParentPath(CurrentPath)))
+                        {
+                            <button type="button" class="list-group-item list-group-item-action py-1.5 px-2.5 d-flex align-items-center gap-2 text-primary fw-semibold" @onclick="() => NavigateTo(GetParentPath(CurrentPath)!)">
+                                <i class="bi bi-arrow-90deg-up" aria-hidden="true"></i>
+                                <span class="small font-monospace">@L["FolderPicker.ParentDir"]</span>
+                            </button>
+                        }
+                        @foreach (var folder in _currentFolders)
+                        {
+                            <button type="button" class="list-group-item list-group-item-action py-1.5 px-2.5 d-flex align-items-center justify-content-between" @onclick="() => NavigateTo(folder.FullPath)">
+                                <div class="d-flex align-items-center gap-2 text-truncate">
+                                    <i class="bi bi-folder-fill text-primary" aria-hidden="true"></i>
+                                    <span class="small font-monospace">@folder.Name</span>
+                                </div>
+                                <i class="bi bi-chevron-right text-muted small" aria-hidden="true"></i>
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
         </div>
-    </div>
-}
+    </ChildContent>
+    <FooterContent>
+        <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+            <div class="small text-truncate" style="max-width: 60%;">
+                @if (!string.IsNullOrWhiteSpace(CurrentPath))
+                {
+                    <span class="text-muted">@L["FolderPicker.WillSelect"] </span>
+                    <code class="fw-bold text-primary-emphasis">@CurrentPath</code>
+                }
+                else
+                {
+                    <span class="text-warning-emphasis">@L["FolderPicker.PromptSelect"]</span>
+                }
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Close">@L["Common.Cancel"]</button>
+                <button type="button" class="btn btn-primary btn-sm px-3" @onclick="ConfirmSelection" disabled="@(string.IsNullOrWhiteSpace(CurrentPath))">
+                    <i class="bi bi-check-lg" aria-hidden="true"></i>
+                    <span>@L["FolderPicker.ConfirmBtn"]</span>
+                </button>
+            </div>
+        </div>
+    </FooterContent>
+</UiModal>
 
 @code {
     [Parameter] public bool IsOpen { get; set; }

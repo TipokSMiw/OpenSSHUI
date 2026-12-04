@@ -105,6 +105,10 @@ public static partial class AppStrings
         Add(th, en, "Common.All", "ทั้งหมด", "All");
         Add(th, en, "Common.Copy", "คัดลอก", "Copy");
         Add(th, en, "Common.Copied", "คัดลอกแล้ว", "Copied");
+        Add(th, en, "Common.ClearFilters", "ล้างตัวกรอง", "Clear Filters");
+        Add(th, en, "Common.Calculating", "กำลังคำนวณ...", "Calculating...");
+        Add(th, en, "Common.NoFilterMatchTitle", "ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา", "No matching results found");
+        Add(th, en, "Common.NoFilterMatchDesc", "ลองปรับคำค้นหาหรือล้างตัวกรองเพื่อดูรายการทั้งหมด", "Try adjusting your search query or clearing active filters.");
 
         // Layout & Login
         Add(th, en, "Layout.BrandSubtitle", "ระบบบริหารจัดการ SFTP และ Windows Host", "SFTP & Windows Host Administration");
@@ -126,6 +130,7 @@ public static partial class AppStrings
         Add(th, en, "Layout.MissingCredentials", "กรุณากรอก Username และ Password", "Please enter both Username and Password.");
         Add(th, en, "Layout.AuthFailed", "การยืนยันตัวตนล้มเหลว ตรวจสอบชื่อผู้ใช้หรือรหัสผ่าน", "Authentication failed. Please check your username or password.");
         Add(th, en, "Layout.SwitchLanguageTooltip", "สลับภาษา (ไทย / English)", "Switch language (Thai / English)");
+        Add(th, en, "Layout.ToggleMenu", "เปิด/ปิดเมนูนำทาง", "Toggle navigation menu");
 
         // NavMenu
         Add(th, en, "Nav.SectionOverview", "ภาพรวมระบบ", "Overview");

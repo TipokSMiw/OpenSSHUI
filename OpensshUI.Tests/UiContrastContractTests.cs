@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using OpensshUI.Models;
+using OpensshUI.Services.UI;
 using Xunit;
 
 namespace OpensshUI.Tests;
@@ -155,5 +156,74 @@ public class UiContrastContractTests
             Assert.Contains("-subtle", cls);
             Assert.DoesNotContain("text-secondary border", cls);
         }
+    }
+
+    [Fact]
+    public void AppCss_MustDefine_DesignSystemTokensAndAccessibilityRules()
+    {
+        var root = FindProjectRoot();
+        var cssContent = File.ReadAllText(Path.Combine(root, "wwwroot", "app.css"));
+
+        string[] requiredTokensAndRules =
+        {
+            ":root",
+            "--brand-primary",
+            ":focus-visible",
+            ".skeleton-line",
+            ".ui-modal-backdrop",
+            ".ui-toast-host",
+            ".kpi-grid",
+            ".ui-table",
+            ".tabular-nums",
+            "@media (prefers-reduced-motion: reduce)"
+        };
+
+        foreach (var rule in requiredTokensAndRules)
+        {
+            Assert.Contains(rule, cssContent);
+        }
+    }
+
+    [Fact]
+    public void RazorComponents_MustUseAccessibleSelectionCardsAndThaiHtmlLang()
+    {
+        var root = FindProjectRoot();
+        var appRazor = File.ReadAllText(Path.Combine(root, "Components", "App.razor"));
+        Assert.Contains("<html lang=\"th\">", appRazor);
+        Assert.Contains("lib/bootstrap-icons/bootstrap-icons.min.css", appRazor);
+
+        var componentsDir = Path.Combine(root, "Components");
+        var razorFiles = Directory.GetFiles(componentsDir, "*.razor", SearchOption.AllDirectories);
+
+        foreach (var file in razorFiles)
+        {
+            var content = File.ReadAllText(file);
+            Assert.False(
+                content.Contains("<div class=\"selection-card"),
+                $"File '{Path.GetFileName(file)}' must use accessible <UiSelectionCard> instead of clickable <div class=\"selection-card\">.");
+        }
+    }
+
+    [Fact]
+    public void ToastService_MustSupportEnqueueDismissAndBoundedQueue()
+    {
+        var service = new ToastService();
+        int notifications = 0;
+        service.OnChange += () => notifications++;
+
+        for (int i = 1; i <= 7; i++)
+        {
+            service.ShowSuccess($"Toast {i}");
+        }
+
+        Assert.Equal(5, service.Toasts.Count);
+        Assert.Equal("Toast 3", service.Toasts[0].Message);
+        Assert.Equal("Toast 7", service.Toasts[4].Message);
+        Assert.Equal(7, notifications);
+
+        var firstId = service.Toasts[0].Id;
+        service.Dismiss(firstId);
+        Assert.Equal(4, service.Toasts.Count);
+        Assert.DoesNotContain(service.Toasts, t => t.Id == firstId);
     }
 }

@@ -12,44 +12,36 @@
     <!-- Standardized Page Header -->
     <div class="page-header">
         <div>
-            <h3 class="page-title">
-                <i class="bi bi-terminal-split text-primary"></i>
+            <h1 class="page-title">
+                <i class="bi bi-terminal-split text-primary" aria-hidden="true"></i>
                 <span>@L["SshLogs.Title"]</span>
-            </h3>
+            </h1>
             <p class="text-muted small mb-0">@L["SshLogs.Subtitle"]</p>
         </div>
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
             <!-- Demo Mode Toggle -->
-            <button class="btn @(isDemoMode ? "btn-warning text-dark fw-bold" : "btn-outline-secondary") btn-sm" @onclick="ToggleDemoMode" title="@L["SshLogs.DemoTooltip"]">
-                <i class="bi @(isDemoMode ? "bi-check-circle-fill" : "bi-cpu")"></i>
+            <button type="button" class="btn @(isDemoMode ? "btn-warning text-dark fw-bold" : "btn-outline-secondary") btn-sm" @onclick="ToggleDemoMode" title="@L["SshLogs.DemoTooltip"]">
+                <i class="bi @(isDemoMode ? "bi-check-circle-fill" : "bi-cpu")" aria-hidden="true"></i>
                 <span>@(isDemoMode ? L["SshLogs.DemoActive"] : L["SshLogs.DemoInactive"])</span>
             </button>
 
             <div class="d-flex align-items-center gap-1.5 border rounded-2 px-2 py-1 bg-white shadow-sm">
-                <i class="bi bi-clock-history text-muted small"></i>
-                <span class="small text-muted me-1">Auto-Refresh:</span>
-                <select class="form-select form-select-sm border-0 py-0 ps-1 pe-4 bg-transparent fw-semibold" style="width: auto; cursor: pointer;" @bind="autoRefreshSeconds" @bind:after="OnAutoRefreshChanged">
+                <i class="bi bi-clock-history text-muted small" aria-hidden="true"></i>
+                <label for="sshlogs-autorefresh" class="small text-muted me-1 mb-0">Auto-Refresh:</label>
+                <select id="sshlogs-autorefresh" class="form-select form-select-sm border-0 py-0 ps-1 pe-4 bg-transparent fw-semibold" style="width: auto; cursor: pointer;" @bind="autoRefreshSeconds" @bind:after="OnAutoRefreshChanged">
                     <option value="0">@L["SshLogs.AutoRefreshOff"]</option>
                     <option value="10">@L["SshLogs.AutoRefresh10s"]</option>
                     <option value="30">@L["SshLogs.AutoRefresh30s"]</option>
                 </select>
             </div>
 
-            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadLogs" disabled="@isLoading">
-                @if (isLoading)
-                {
-                    <span class="spinner-border spinner-border-sm"></span>
-                    <span>@L["SshLogs.LoadingBtn"]</span>
-                }
-                else
-                {
-                    <i class="bi bi-arrow-clockwise"></i>
-                    <span>@L["Home.RefreshBtn"]</span>
-                }
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadLogs" disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin-icon" : "")" aria-hidden="true"></i>
+                <span>@(isLoading ? L["SshLogs.LoadingBtn"] : L["Home.RefreshBtn"])</span>
             </button>
 
-            <button class="btn btn-outline-primary btn-sm" @onclick="ExportCsv" disabled="@(isLoading || queryResult?.Entries.Count == 0)">
-                <i class="bi bi-download"></i>
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="ExportCsv" disabled="@(isLoading || queryResult?.Entries.Count == 0)">
+                <i class="bi bi-download" aria-hidden="true"></i>
                 <span>@L["SshLogs.ExportCsv"]</span>
             </button>
         </div>
@@ -58,15 +50,15 @@
     <!-- Demo Mode Notice Banner -->
     @if (isDemoMode)
     {
-        <div class="alert alert-warning border-0 shadow-sm rounded-3 py-2 px-3 mb-3 d-flex align-items-center justify-content-between" role="alert">
+        <div class="alert alert-warning border-0 shadow-sm rounded-3 py-2 px-3 mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
             <div class="d-flex align-items-center gap-2 small">
-                <i class="bi bi-info-circle-fill fs-5 text-warning-emphasis"></i>
+                <i class="bi bi-info-circle-fill fs-5 text-warning-emphasis flex-shrink-0" aria-hidden="true"></i>
                 <div>
                     <strong>@L["SshLogs.DemoBannerTitle"]</strong> @L["SshLogs.DemoBannerDesc"]
                 </div>
             </div>
-            <button class="btn btn-outline-dark btn-sm py-0.5 px-2 text-nowrap" @onclick="ToggleDemoMode">
-                <i class="bi bi-arrow-return-left"></i>
+            <button type="button" class="btn btn-outline-dark btn-sm py-0.5 px-2 text-nowrap" @onclick="ToggleDemoMode">
+                <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
                 <span>@L["SshLogs.BackToLive"]</span>
             </button>
         </div>
@@ -77,32 +69,32 @@
     {
         <div class="alert @(queryResult.RequiresPermissionElevation ? "alert-warning" : "alert-danger") border-0 shadow-sm rounded-3 p-3 mb-3" role="alert">
             <div class="d-flex align-items-start gap-3">
-                <i class="bi @(queryResult.RequiresPermissionElevation ? "bi-shield-exclamation text-warning" : "bi-exclamation-triangle-fill text-danger") fs-3 flex-shrink-0"></i>
+                <i class="bi @(queryResult.RequiresPermissionElevation ? "bi-shield-exclamation text-warning-emphasis" : "bi-exclamation-triangle-fill text-danger-emphasis") fs-3 flex-shrink-0" aria-hidden="true"></i>
                 <div class="flex-grow-1">
-                    <div class="d-flex justify-content-between align-items-start">
-                        <h6 class="fw-bold mb-1">@(queryResult.ErrorMessage ?? L["SshLogs.FetchError"])</h6>
-                        <button class="btn btn-sm btn-outline-dark" @onclick="ToggleDemoMode">
-                            <i class="bi bi-cpu"></i>
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                        <h2 class="h6 fw-bold mb-1">@(queryResult.ErrorMessage ?? L["SshLogs.FetchError"])</h2>
+                        <button type="button" class="btn btn-sm btn-outline-dark" @onclick="ToggleDemoMode">
+                            <i class="bi bi-cpu" aria-hidden="true"></i>
                             <span>@L["SshLogs.SwitchToDemo"]</span>
                         </button>
                     </div>
 
                     @if (queryResult.RequiresPermissionElevation)
                     {
-                        <p class="small mb-2 text-muted">
+                        <p class="small mb-2 text-secondary">
                             @L["SshLogs.PermissionDesc"]
                         </p>
                         @if (!string.IsNullOrEmpty(queryResult.RecommendedFixCommand))
                         {
                             <p class="small mb-1 fw-bold text-dark">@L["SshLogs.PsFixTitle"]</p>
-                            <pre class="bg-dark text-warning p-2.5 rounded font-monospace small mb-2 user-select-all"><code>@queryResult.RecommendedFixCommand</code></pre>
-                            <small class="text-muted d-block">@L["SshLogs.PsFixNote"]</small>
+                            <pre class="bg-dark text-code-warning p-2.5 rounded font-monospace small mb-2 user-select-all"><code>@queryResult.RecommendedFixCommand</code></pre>
+                            <small class="text-secondary d-block">@L["SshLogs.PsFixNote"]</small>
                         }
                     }
                     else if (!string.IsNullOrEmpty(queryResult.RecommendedFixCommand))
                     {
-                        <p class="small mb-1 text-muted">@L["SshLogs.PsEnableTitle"]</p>
-                        <pre class="bg-dark text-info p-2.5 rounded font-monospace small mb-0 user-select-all"><code>@queryResult.RecommendedFixCommand</code></pre>
+                        <p class="small mb-1 text-secondary">@L["SshLogs.PsEnableTitle"]</p>
+                        <pre class="bg-dark text-code-info p-2.5 rounded font-monospace small mb-0 user-select-all"><code>@queryResult.RecommendedFixCommand</code></pre>
                     }
                 </div>
             </div>
@@ -110,12 +102,12 @@
     }
 
     <!-- Search & Filters -->
-    <div class="card border-0 shadow-sm rounded-3 mb-3">
+    <div class="card mb-3">
         <div class="card-body py-2.5 px-3">
             <div class="row g-2 align-items-end">
                 <div class="col-md-2">
-                    <label class="form-label small fw-bold mb-1">@L["SshLogs.TimeRange"]</label>
-                    <select class="form-select form-select-sm" @bind="filter.TimePreset" @bind:after="OnTimePresetChanged">
+                    <label for="sshlogs-time" class="form-label-std mb-1">@L["SshLogs.TimeRange"]</label>
+                    <select id="sshlogs-time" class="form-select form-select-sm" @bind="filter.TimePreset" @bind:after="OnTimePresetChanged">
                         <option value="@SshTimePreset.Last1Hour">@L["SshLogs.Last1Hour"]</option>
                         <option value="@SshTimePreset.Today">@L["SshLogs.Today"]</option>
                         <option value="@SshTimePreset.Last7Days">@L["SshLogs.Last7Days"]</option>
@@ -126,18 +118,18 @@
                 @if (filter.TimePreset == SshTimePreset.Custom)
                 {
                     <div class="col-md-2">
-                        <label class="form-label small fw-bold mb-1">@L["Audit.FromDate"]</label>
-                        <input type="date" class="form-control form-control-sm" @bind="filter.FromDate" />
+                        <label for="sshlogs-from" class="form-label-std mb-1">@L["Audit.FromDate"]</label>
+                        <input id="sshlogs-from" type="date" class="form-control form-control-sm tabular-nums" @bind="filter.FromDate" />
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label small fw-bold mb-1">@L["Audit.ToDate"]</label>
-                        <input type="date" class="form-control form-control-sm" @bind="filter.ToDate" />
+                        <label for="sshlogs-to" class="form-label-std mb-1">@L["Audit.ToDate"]</label>
+                        <input id="sshlogs-to" type="date" class="form-control form-control-sm tabular-nums" @bind="filter.ToDate" />
                     </div>
                 }
 
                 <div class="@(filter.TimePreset == SshTimePreset.Custom ? "col-md-2" : "col-md-3")">
-                    <label class="form-label small fw-bold mb-1">@L["SshLogs.EventType"]</label>
-                    <select class="form-select form-select-sm" @bind="selectedCategoryString" @bind:after="OnCategoryChanged">
+                    <label for="sshlogs-category" class="form-label-std mb-1">@L["SshLogs.EventType"]</label>
+                    <select id="sshlogs-category" class="form-select form-select-sm" @bind="selectedCategoryString" @bind:after="OnCategoryChanged">
                         <option value="">@L["SshLogs.AllEvents"]</option>
                         <option value="@SshEventType.AuthSuccess">@L["SshLogs.EventAuthSuccess"]</option>
                         <option value="@SshEventType.AuthFailed">@L["SshLogs.EventAuthFailed"]</option>
@@ -148,16 +140,16 @@
                 </div>
 
                 <div class="@(filter.TimePreset == SshTimePreset.Custom ? "col-md-2" : "col-md-3")">
-                    <label class="form-label small fw-bold mb-1">@L["SshLogs.SearchLabel"]</label>
+                    <label for="sshlogs-search" class="form-label-std mb-1">@L["SshLogs.SearchLabel"]</label>
                     <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                        <input type="text" class="form-control border-start-0" placeholder="@L["SshLogs.SearchPlaceholder"]" @bind="filter.Keyword" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+                        <span class="input-group-text bg-white border-end-0 text-muted" aria-hidden="true"><i class="bi bi-search"></i></span>
+                        <input id="sshlogs-search" type="text" class="form-control border-start-0" placeholder="@L["SshLogs.SearchPlaceholder"]" @bind="filter.Keyword" @bind:event="oninput" @onkeyup="HandleKeyUp" />
                     </div>
                 </div>
 
                 <div class="col-md-1">
-                    <label class="form-label small fw-bold mb-1">@L["SshLogs.MaxRows"]</label>
-                    <select class="form-select form-select-sm" @bind="filter.MaxRecords" @bind:after="LoadLogs">
+                    <label for="sshlogs-max" class="form-label-std mb-1">@L["SshLogs.MaxRows"]</label>
+                    <select id="sshlogs-max" class="form-select form-select-sm tabular-nums" @bind="filter.MaxRecords" @bind:after="LoadLogs">
                         <option value="50">50</option>
                         <option value="100">100</option>
                         <option value="250">250</option>
@@ -168,12 +160,15 @@
                 <div class="@(filter.TimePreset == SshTimePreset.Custom ? "col-md-1" : "col-md-3") d-flex align-items-center justify-content-end gap-1.5">
                     @if (HasActiveFilter)
                     {
-                        <button class="btn btn-outline-secondary btn-sm" title="@L["Audit.ClearFilters"]" @onclick="ClearFilters">
-                            <i class="bi bi-x-circle"></i>
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                title="@L["Audit.ClearFilters"]"
+                                aria-label="@L["Audit.ClearFilters"]"
+                                @onclick="ClearFilters">
+                            <i class="bi bi-x-circle" aria-hidden="true"></i>
                         </button>
                     }
-                    <button class="btn btn-primary btn-sm flex-grow-1 justify-content-center" @onclick="LoadLogs" disabled="@isLoading">
-                        <i class="bi bi-funnel-fill"></i>
+                    <button type="button" class="btn btn-primary btn-sm flex-grow-1 justify-content-center" @onclick="LoadLogs" disabled="@isLoading">
+                        <i class="bi bi-funnel-fill" aria-hidden="true"></i>
                         <span>@L["Audit.FilterBtn"]</span>
                     </button>
                 </div>
@@ -182,18 +177,18 @@
     </div>
 
     <!-- Logs Table Card -->
-    <div class="card border-0 shadow-sm rounded-3">
-        <div class="card-header bg-white border-bottom py-2.5 px-3 d-flex justify-content-between align-items-center">
+    <div class="card">
+        <div class="card-header bg-white py-2.5 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div class="small text-muted d-flex align-items-center gap-2">
-                <span>@L.Get("SshLogs.ShowingCount", queryResult?.Entries.Count ?? 0)</span>
+                <span class="tabular-nums">@L.Get("SshLogs.ShowingCount", queryResult?.Entries.Count ?? 0)</span>
                 @if (isDemoMode)
                 {
                     <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">@L["SshLogs.DemoBadge"]</span>
                 }
                 @if (autoRefreshSeconds > 0)
                 {
-                    <span class="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1">
-                        <span class="spinner-grow spinner-grow-sm" style="width: 0.5rem; height: 0.5rem;"></span>
+                    <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle d-inline-flex align-items-center gap-1 tabular-nums">
+                        <span class="spinner-grow spinner-grow-sm" style="width: 0.5rem; height: 0.5rem;" aria-hidden="true"></span>
                         <span>Auto-Refresh @(autoRefreshSeconds)s</span>
                     </span>
                 }
@@ -206,43 +201,39 @@
         <div class="card-body p-0">
             @if (isLoading && queryResult == null)
             {
-                <div class="text-center py-5">
-                    <span class="spinner-border spinner-border-sm text-primary"></span>
-                    <p class="text-muted small mt-2 mb-0">@L["SshLogs.ReadingLog"]</p>
-                </div>
+                <UiTableSkeleton Rows="6" Columns="6" AriaLabel="@L["SshLogs.ReadingLog"]" />
             }
             else if (queryResult?.Entries == null || queryResult.Entries.Count == 0)
             {
-                <div class="text-center text-muted py-5 px-3">
-                    <i class="bi bi-journal-x fs-1 d-block mb-2"></i>
-                    <h6 class="fw-semibold">@L["SshLogs.EmptyTitle"]</h6>
-                    <p class="small text-muted mb-3">
-                        @if (!isDemoMode)
-                        {
-                            <span>@L["SshLogs.EmptyDevHint"]</span>
-                        }
-                        else
-                        {
-                            <span>@L["SshLogs.EmptyDemoHint"]</span>
-                        }
-                    </p>
-                    @if (!isDemoMode)
-                    {
-                        <button class="btn btn-warning btn-sm fw-bold text-dark" @onclick="ToggleDemoMode">
-                            <i class="bi bi-cpu-fill"></i>
-                            <span>@L["SshLogs.EnableDemoBtn"]</span>
-                        </button>
-                    }
-                </div>
+                @if (HasActiveFilter)
+                {
+                    <UiEmptyState IconClass="bi-funnel"
+                                  Title="@L["Common.NoFilterMatchTitle"]"
+                                  Description="@L["Common.NoFilterMatchDesc"]"
+                                  ActionText="@L["Common.ClearFilters"]"
+                                  ActionIconClass="bi-x-circle"
+                                  ActionButtonClass="btn-outline-secondary"
+                                  OnAction="ClearFilters" />
+                }
+                else
+                {
+                    <UiEmptyState IconClass="bi-journal-x"
+                                  Title="@L["SshLogs.EmptyTitle"]"
+                                  Description="@(isDemoMode ? L["SshLogs.EmptyDemoHint"] : L["SshLogs.EmptyDevHint"])"
+                                  ActionText="@(!isDemoMode ? L["SshLogs.EnableDemoBtn"] : null)"
+                                  ActionIconClass="bi-cpu-fill"
+                                  ActionButtonClass="btn-warning text-dark fw-bold"
+                                  OnAction="ToggleDemoMode" />
+                }
             }
             else
             {
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0 small">
-                        <thead class="table-light text-muted">
+                    <table class="table ui-table table-hover align-middle mb-0 small">
+                        <thead>
                             <tr>
                                 <th class="ps-3" style="width: 170px;">@L["Audit.ColTime"]</th>
-                                <th style="width: 150px;">@L["SshLogs.ColEventType"]</th>
+                                <th style="width: 155px;">@L["SshLogs.ColEventType"]</th>
                                 <th style="width: 130px;">@L["SshLogs.ColUser"]</th>
                                 <th style="width: 170px;">IP CLIENT</th>
                                 <th>@L["SshLogs.ColSummary"]</th>
@@ -253,12 +244,12 @@
                             @foreach (var entry in queryResult.Entries)
                             {
                                 <tr>
-                                    <td class="ps-3 text-nowrap text-muted font-monospace">
+                                    <td class="ps-3 text-nowrap text-muted font-monospace tabular-nums">
                                         @entry.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")
                                     </td>
                                     <td>
                                         <span class="badge @GetBadgeClass(entry.EventType)">
-                                            <i class="bi @GetBadgeIcon(entry.EventType)"></i>
+                                            <i class="bi @GetBadgeIcon(entry.EventType)" aria-hidden="true"></i>
                                             <span>@GetBadgeLabel(entry.EventType)</span>
                                         </span>
                                     </td>
@@ -272,7 +263,7 @@
                                             <span class="text-muted">-</span>
                                         }
                                     </td>
-                                    <td class="font-monospace text-muted">
+                                    <td class="font-monospace text-muted tabular-nums">
                                         @if (!string.IsNullOrEmpty(entry.ClientIp))
                                         {
                                             <span>@entry.ClientIp@(entry.Port.HasValue ? $":{entry.Port}" : "")</span>
@@ -287,8 +278,10 @@
                                     </td>
                                     <td class="text-end pe-3">
                                         <div class="action-bar">
-                                            <button class="btn btn-outline-secondary btn-sm py-0.5 px-2" title="@L["Audit.ViewTooltip"]" @onclick="() => selectedEntry = entry">
-                                                <i class="bi bi-eye"></i>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2"
+                                                    title="@L["Audit.ViewTooltip"]"
+                                                    @onclick="() => selectedEntry = entry">
+                                                <i class="bi bi-eye" aria-hidden="true"></i>
                                                 <span>@L["Audit.ViewBtn"]</span>
                                             </button>
                                         </div>
@@ -304,78 +297,72 @@
 </div>
 
 <!-- Modal: Log Details -->
-@if (selectedEntry != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered modal-lg">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-terminal-split text-primary"></i>
-                        <span>@L.Get("SshLogs.ModalTitle", selectedEntry.RecordId ?? selectedEntry.EventId)</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => selectedEntry = null"></button>
+<UiModal IsOpen="@(selectedEntry != null)"
+         Title="@(selectedEntry != null ? L.Get("SshLogs.ModalTitle", selectedEntry.RecordId ?? selectedEntry.EventId) : "")"
+         IconClass="bi-terminal-split"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-lg"
+         OnClose="() => selectedEntry = null">
+    <ChildContent>
+        @if (selectedEntry != null)
+        {
+            <div class="row g-3 mb-3">
+                <div class="col-sm-6">
+                    <span class="small text-muted d-block">@L["SshLogs.ModalTime"]</span>
+                    <strong class="font-monospace tabular-nums">@selectedEntry.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</strong>
+                    <span class="text-muted small font-monospace tabular-nums"> (@selectedEntry.Timestamp.ToString("u"))</span>
                 </div>
-                <div class="modal-body p-4">
-                    <div class="row g-3 mb-3">
-                        <div class="col-sm-6">
-                            <span class="small text-muted d-block">@L["SshLogs.ModalTime"]</span>
-                            <strong class="font-monospace">@selectedEntry.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</strong>
-                            <span class="text-muted small font-monospace"> (@selectedEntry.Timestamp.ToString("u"))</span>
-                        </div>
-                        <div class="col-sm-3">
-                            <span class="small text-muted d-block">Event ID / Record ID:</span>
-                            <span class="badge bg-light text-dark border font-monospace">ID: @selectedEntry.EventId @(selectedEntry.RecordId.HasValue ? $"({selectedEntry.RecordId})" : "")</span>
-                        </div>
-                        <div class="col-sm-3">
-                            <span class="small text-muted d-block">@L["SshLogs.ModalLevel"]</span>
-                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">@selectedEntry.Level</span>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-sm-4">
-                            <span class="small text-muted d-block mb-1">@L["SshLogs.ModalEventType"]</span>
-                            <span class="badge @GetBadgeClass(selectedEntry.EventType)">
-                                <i class="bi @GetBadgeIcon(selectedEntry.EventType)"></i>
-                                <span>@GetBadgeLabel(selectedEntry.EventType)</span>
-                            </span>
-                        </div>
-                        <div class="col-sm-4">
-                            <span class="small text-muted d-block mb-1">@L["SshLogs.ModalAuthStatus"]</span>
-                            <span class="badge bg-light text-dark border font-monospace">@selectedEntry.AuthStatus</span>
-                            @if (!string.IsNullOrEmpty(selectedEntry.AuthMethod))
-                            {
-                                <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle ms-1 font-monospace">@selectedEntry.AuthMethod</span>
-                            }
-                        </div>
-                        <div class="col-sm-4">
-                            <span class="small text-muted d-block mb-1">@L["SshLogs.ModalUserIp"]</span>
-                            <span class="fw-semibold">@(selectedEntry.Username ?? "N/A")</span>
-                            @if (!string.IsNullOrEmpty(selectedEntry.ClientIp))
-                            {
-                                <span class="badge bg-light text-dark border ms-2 font-monospace">IP: @selectedEntry.ClientIp@(selectedEntry.Port.HasValue ? $":{selectedEntry.Port}" : "")</span>
-                            }
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <span class="small text-muted d-block mb-1">@L["SshLogs.ModalSummary"]</span>
-                        <div class="p-2.5 bg-light border rounded text-dark small fw-medium">@selectedEntry.SummaryMessage</div>
-                    </div>
-
-                    <div>
-                        <span class="small text-muted d-block mb-1">@L["SshLogs.ModalRaw"]</span>
-                        <pre class="bg-dark text-light p-3 rounded text-break small mb-0 font-monospace" style="max-height: 250px; overflow-y: auto;"><code>@selectedEntry.RawMessage</code></pre>
-                    </div>
+                <div class="col-sm-3">
+                    <span class="small text-muted d-block">Event ID / Record ID:</span>
+                    <span class="badge bg-light text-dark border font-monospace tabular-nums">ID: @selectedEntry.EventId @(selectedEntry.RecordId.HasValue ? $"({selectedEntry.RecordId})" : "")</span>
                 </div>
-                <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => selectedEntry = null">@L["Audit.CloseModal"]</button>
+                <div class="col-sm-3">
+                    <span class="small text-muted d-block">@L["SshLogs.ModalLevel"]</span>
+                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">@selectedEntry.Level</span>
                 </div>
             </div>
-        </div>
-    </div>
-}
+
+            <div class="row g-3 mb-3">
+                <div class="col-sm-4">
+                    <span class="small text-muted d-block mb-1">@L["SshLogs.ModalEventType"]</span>
+                    <span class="badge @GetBadgeClass(selectedEntry.EventType)">
+                        <i class="bi @GetBadgeIcon(selectedEntry.EventType)" aria-hidden="true"></i>
+                        <span>@GetBadgeLabel(selectedEntry.EventType)</span>
+                    </span>
+                </div>
+                <div class="col-sm-4">
+                    <span class="small text-muted d-block mb-1">@L["SshLogs.ModalAuthStatus"]</span>
+                    <span class="badge bg-light text-dark border font-monospace">@selectedEntry.AuthStatus</span>
+                    @if (!string.IsNullOrEmpty(selectedEntry.AuthMethod))
+                    {
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle ms-1 font-monospace">@selectedEntry.AuthMethod</span>
+                    }
+                </div>
+                <div class="col-sm-4">
+                    <span class="small text-muted d-block mb-1">@L["SshLogs.ModalUserIp"]</span>
+                    <span class="fw-semibold">@(selectedEntry.Username ?? "N/A")</span>
+                    @if (!string.IsNullOrEmpty(selectedEntry.ClientIp))
+                    {
+                        <span class="badge bg-light text-dark border ms-2 font-monospace tabular-nums">IP: @selectedEntry.ClientIp@(selectedEntry.Port.HasValue ? $":{selectedEntry.Port}" : "")</span>
+                    }
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <span class="small text-muted d-block mb-1">@L["SshLogs.ModalSummary"]</span>
+                <div class="p-2.5 bg-light border rounded text-dark small fw-medium">@selectedEntry.SummaryMessage</div>
+            </div>
+
+            <div>
+                <span class="small text-muted d-block mb-1">@L["SshLogs.ModalRaw"]</span>
+                <pre class="bg-dark text-light p-3 rounded text-break small mb-0 font-monospace" style="max-height: 250px; overflow-y: auto;"><code>@selectedEntry.RawMessage</code></pre>
+            </div>
+        }
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => selectedEntry = null">@L["Audit.CloseModal"]</button>
+    </FooterContent>
+</UiModal>
 
 @code {
     private SshLogFilter filter = new();

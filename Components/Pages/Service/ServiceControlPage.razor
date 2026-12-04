@@ -5,6 +5,7 @@
 @inject IAuditService AuditService
 @inject UserSessionState SessionState
 @inject ILocalizationService L
+@inject IToastService Toast
 @implements IDisposable
 
 <PageTitle>OpenSSH Service Controller - OpensshUI</PageTitle>
@@ -13,15 +14,15 @@
     <!-- Standardized Page Header -->
     <div class="page-header">
         <div>
-            <h3 class="page-title">
-                <i class="bi bi-hdd-network-fill text-primary"></i>
+            <h1 class="page-title">
+                <i class="bi bi-hdd-network-fill text-primary" aria-hidden="true"></i>
                 <span>@L["Service.Title"]</span>
-            </h3>
+            </h1>
             <p class="text-muted small mb-0">@L["Service.Subtitle"]</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-outline-secondary btn-sm" @onclick="RefreshStatus">
-                <i class="bi bi-arrow-clockwise"></i>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="RefreshStatus" disabled="@isProcessing">
+                <i class="bi bi-arrow-clockwise @(isProcessing ? "spin-icon" : "")" aria-hidden="true"></i>
                 <span>@L["Service.RefreshStatus"]</span>
             </button>
         </div>
@@ -30,7 +31,7 @@
     @if (!SessionState.CanManageSystem)
     {
         <div class="alert alert-info py-2 px-3 small d-flex align-items-center gap-2 mb-3" role="alert">
-            <i class="bi bi-eye-fill text-primary flex-shrink-0"></i>
+            <i class="bi bi-eye-fill text-primary-emphasis flex-shrink-0" aria-hidden="true"></i>
             <div>@L.Get("Service.ReadOnlyNotice", SessionState.Role)</div>
         </div>
     }
@@ -38,30 +39,30 @@
     @if (!string.IsNullOrEmpty(alertMessage))
     {
         <div class="alert @(isAlertSuccess ? "alert-success" : "alert-danger") alert-dismissible fade show py-2 small d-flex align-items-center gap-2" role="alert">
-            <i class="bi @(isAlertSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") flex-shrink-0"></i>
+            <i class="bi @(isAlertSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") flex-shrink-0" aria-hidden="true"></i>
             <div>@alertMessage</div>
-            <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+            <button type="button" class="btn-close" aria-label="@L["Common.Close"]" @onclick="() => alertMessage = null"></button>
         </div>
     }
 
     <div class="row g-4 mb-4">
         <!-- Service Status & Controls -->
         <div class="col-lg-6">
-            <div class="card border-0 shadow-sm rounded-3 h-100">
-                <div class="card-header bg-white border-bottom pt-3 pb-2">
-                    <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                        <i class="bi bi-cpu-fill text-primary"></i>
+            <div class="card h-100">
+                <div class="card-header bg-white pt-3 pb-2">
+                    <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-cpu-fill text-primary" aria-hidden="true"></i>
                         <span>@L["Service.SshdStatusTitle"]</span>
-                    </h6>
+                    </h2>
                 </div>
                 <div class="card-body">
                     <div class="d-flex align-items-center gap-3 mb-4">
-                        <div class="@(serviceInfo?.Status == "Running" ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger") p-3 rounded-circle d-inline-flex align-items-center justify-content-center">
-                            <i class="bi @(serviceInfo?.Status == "Running" ? "bi-check-circle-fill" : "bi-stop-circle-fill") fs-2"></i>
+                        <div class="stat-icon-box @(serviceInfo?.Status == "Running" ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis")" aria-hidden="true">
+                            <i class="bi @(serviceInfo?.Status == "Running" ? "bi-check-circle-fill" : "bi-stop-circle-fill")"></i>
                         </div>
                         <div>
-                            <div class="text-muted small">Service Status</div>
-                            <h3 class="fw-bold mb-0">@(serviceInfo?.Status ?? "Unknown")</h3>
+                            <div class="stat-label">Service Status</div>
+                            <div class="stat-value">@(serviceInfo?.Status ?? "Unknown")</div>
                             <small class="text-muted">Service Name: <code>sshd</code></small>
                         </div>
                     </div>
@@ -78,18 +79,18 @@
 
                     @if (SessionState.CanManageSystem)
                     {
-                        <div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top">
-                            <button class="btn btn-success btn-sm" @onclick="StartService" disabled="@(!serviceInfo?.CanStart == true || isProcessing)">
-                                <i class="bi bi-play-fill"></i>
+                        <div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top">
+                            <button type="button" class="btn btn-success btn-sm" @onclick="StartService" disabled="@(!serviceInfo?.CanStart == true || isProcessing)">
+                                <i class="bi bi-play-fill" aria-hidden="true"></i>
                                 <span>Start Service</span>
                             </button>
-                            <button class="btn btn-warning btn-sm text-dark fw-semibold" @onclick="RestartService" disabled="@isProcessing">
-                                <i class="bi bi-arrow-repeat"></i>
+                            <button type="button" class="btn btn-warning btn-sm text-dark fw-semibold" @onclick="RestartService" disabled="@isProcessing">
+                                <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
                                 <span>Restart Service</span>
                             </button>
-                            <span class="action-divider"></span>
-                            <button class="btn btn-outline-danger btn-sm" @onclick="StopService" disabled="@(!serviceInfo?.CanStop == true || isProcessing)">
-                                <i class="bi bi-stop-fill"></i>
+                            <span class="action-divider" aria-hidden="true"></span>
+                            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="StopService" disabled="@(!serviceInfo?.CanStop == true || isProcessing)">
+                                <i class="bi bi-stop-fill" aria-hidden="true"></i>
                                 <span>Stop Service</span>
                             </button>
                         </div>
@@ -100,23 +101,23 @@
 
         <!-- Syntax Check (sshd -t) -->
         <div class="col-lg-6">
-            <div class="card border-0 shadow-sm rounded-3 h-100">
-                <div class="card-header bg-white border-bottom pt-3 pb-2 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                        <i class="bi bi-shield-check text-primary"></i>
+            <div class="card h-100">
+                <div class="card-header bg-white pt-3 pb-2 d-flex justify-content-between align-items-center">
+                    <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-shield-check text-primary" aria-hidden="true"></i>
                         <span>@L["Service.SyntaxTitle"]</span>
-                    </h6>
+                    </h2>
                     @if (SessionState.CanManageSystem)
                     {
-                        <button class="btn btn-primary btn-sm" @onclick="RunSyntaxCheck" disabled="@isCheckingSyntax">
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="RunSyntaxCheck" disabled="@isCheckingSyntax">
                             @if (isCheckingSyntax)
                             {
-                                <span class="spinner-border spinner-border-sm"></span>
+                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                                 <span>@L["Service.Checking"]</span>
                             }
                             else
                             {
-                                <i class="bi bi-check2-circle"></i>
+                                <i class="bi bi-check2-circle" aria-hidden="true"></i>
                                 <span>@L["Service.CheckNow"]</span>
                             }
                         </button>
@@ -132,15 +133,15 @@
                         <div class="mb-2">
                             @if (lastValidationResult.IsValid)
                             {
-                                <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1">
-                                    <i class="bi bi-check-circle-fill"></i>
+                                <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2.5 py-1">
+                                    <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
                                     <span>@L["Service.SyntaxValid"]</span>
                                 </span>
                             }
                             else
                             {
-                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1">
-                                    <i class="bi bi-x-circle-fill"></i>
+                                <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle px-2.5 py-1">
+                                    <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
                                     <span>@L["Service.SyntaxError"]</span>
                                 </span>
                             }
@@ -149,7 +150,7 @@
                         <div class="bg-dark text-light p-3 rounded font-monospace small" style="min-height: 120px; max-height: 200px; overflow-y: auto;">
                             @if (string.IsNullOrWhiteSpace(lastValidationResult.Output))
                             {
-                                <span class="text-success">[sshd -t] Configuration syntax is OK. No errors detected.</span>
+                                <span class="text-code-success">[sshd -t] Configuration syntax is OK. No errors detected.</span>
                             }
                             else
                             {
@@ -169,22 +170,22 @@
 
         <!-- ssh-agent Service Status & Controls -->
         <div class="col-lg-12">
-            <div class="card border-0 shadow-sm rounded-3">
-                <div class="card-header bg-white border-bottom pt-3 pb-2">
-                    <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                        <i class="bi bi-key-fill text-primary"></i>
+            <div class="card">
+                <div class="card-header bg-white pt-3 pb-2">
+                    <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-key-fill text-primary" aria-hidden="true"></i>
                         <span>@L["Service.AgentStatusTitle"]</span>
-                    </h6>
+                    </h2>
                 </div>
                 <div class="card-body">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
                         <div class="d-flex align-items-center gap-3">
-                            <div class="@(agentInfo?.Status == "Running" ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary") p-2.5 rounded-circle d-inline-flex align-items-center justify-content-center">
-                                <i class="bi @(agentInfo?.Status == "Running" ? "bi-check-circle-fill" : "bi-stop-circle-fill") fs-4"></i>
+                            <div class="stat-icon-box @(agentInfo?.Status == "Running" ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis")" aria-hidden="true">
+                                <i class="bi @(agentInfo?.Status == "Running" ? "bi-check-circle-fill" : "bi-stop-circle-fill")"></i>
                             </div>
                             <div>
-                                <div class="text-muted small">Service Status</div>
-                                <h4 class="fw-bold mb-0">@(agentInfo?.Status ?? "Unknown")</h4>
+                                <div class="stat-label">Service Status</div>
+                                <div class="stat-value">@(agentInfo?.Status ?? "Unknown")</div>
                                 <small class="text-muted">Service Name: <code>ssh-agent</code></small>
                             </div>
                         </div>
@@ -192,17 +193,17 @@
                         @if (SessionState.CanManageSystem)
                         {
                             <div class="d-flex flex-wrap align-items-center gap-2">
-                                <button class="btn btn-success btn-sm" @onclick="StartAgentService" disabled="@(!agentInfo?.CanStart == true || isProcessing)">
-                                    <i class="bi bi-play-fill"></i>
+                                <button type="button" class="btn btn-success btn-sm" @onclick="StartAgentService" disabled="@(!agentInfo?.CanStart == true || isProcessing)">
+                                    <i class="bi bi-play-fill" aria-hidden="true"></i>
                                     <span>Start Agent</span>
                                 </button>
-                                <button class="btn btn-warning btn-sm text-dark fw-semibold" @onclick="RestartAgentService" disabled="@isProcessing">
-                                    <i class="bi bi-arrow-repeat"></i>
+                                <button type="button" class="btn btn-warning btn-sm text-dark fw-semibold" @onclick="RestartAgentService" disabled="@isProcessing">
+                                    <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
                                     <span>Restart Agent</span>
                                 </button>
-                                <span class="action-divider"></span>
-                                <button class="btn btn-outline-danger btn-sm" @onclick="StopAgentService" disabled="@(!agentInfo?.CanStop == true || isProcessing)">
-                                    <i class="bi bi-stop-fill"></i>
+                                <span class="action-divider" aria-hidden="true"></span>
+                                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="StopAgentService" disabled="@(!agentInfo?.CanStop == true || isProcessing)">
+                                    <i class="bi bi-stop-fill" aria-hidden="true"></i>
                                     <span>Stop Agent</span>
                                 </button>
                             </div>
@@ -214,13 +215,13 @@
     </div>
 
     <!-- Concurrency & Performance Tuning Card -->
-    <div class="card border-0 shadow-sm rounded-3 mb-4">
-        <div class="card-header bg-white border-bottom pt-3 pb-2 d-flex justify-content-between align-items-center">
-            <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                <i class="bi bi-speedometer text-primary"></i>
+    <div class="card mb-4">
+        <div class="card-header bg-white pt-3 pb-2 d-flex justify-content-between align-items-center">
+            <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                <i class="bi bi-speedometer text-primary" aria-hidden="true"></i>
                 <span>@L["Service.ConcurrencyTitle"]</span>
-            </h6>
-            <span class="badge @(concurrencySettings.AppliedProfile == "HighTraffic" ? "bg-warning-subtle text-warning-emphasis border border-warning-subtle" : "bg-light text-muted border") px-2.5 py-1">
+            </h2>
+            <span class="badge @(concurrencySettings.AppliedProfile == "HighTraffic" ? "bg-warning-subtle text-warning-emphasis border border-warning-subtle" : "bg-light text-secondary-emphasis border") px-2.5 py-1">
                 Profile: @concurrencySettings.AppliedProfile
             </span>
         </div>
@@ -230,20 +231,20 @@
             </p>
 
             <!-- Quick Presets -->
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-4 p-2.5 bg-light rounded-2 border">
-                <span class="small fw-semibold text-muted me-1">
-                    <i class="bi bi-sliders"></i> @L["Service.PresetsLabel"]
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-4 p-2.5 bg-light rounded-3 border">
+                <span class="small fw-semibold text-secondary me-1">
+                    <i class="bi bi-sliders" aria-hidden="true"></i> @L["Service.PresetsLabel"]
                 </span>
-                <button class="btn btn-outline-secondary btn-sm" @onclick="ApplyStandardPreset" disabled="@(!SessionState.CanManageSystem || isProcessing)">
-                    <i class="bi bi-check-circle"></i>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ApplyStandardPreset" disabled="@(!SessionState.CanManageSystem || isProcessing)">
+                    <i class="bi bi-check-circle" aria-hidden="true"></i>
                     <span>@L["Service.PresetStandard"]</span>
                 </button>
-                <button class="btn btn-outline-warning btn-sm text-dark fw-semibold" @onclick="ApplyHighTrafficPreset" disabled="@(!SessionState.CanManageSystem || isProcessing)">
-                    <i class="bi bi-lightning-charge-fill"></i>
+                <button type="button" class="btn btn-outline-warning btn-sm text-dark fw-semibold" @onclick="ApplyHighTrafficPreset" disabled="@(!SessionState.CanManageSystem || isProcessing)">
+                    <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>
                     <span>@L["Service.PresetHighTraffic"]</span>
                 </button>
-                <button class="btn btn-outline-dark btn-sm" @onclick="ApplyDefaultPreset" disabled="@(!SessionState.CanManageSystem || isProcessing)">
-                    <i class="bi bi-arrow-counterclockwise"></i>
+                <button type="button" class="btn btn-outline-dark btn-sm" @onclick="ApplyDefaultPreset" disabled="@(!SessionState.CanManageSystem || isProcessing)">
+                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
                     <span>@L["Service.PresetDefault"]</span>
                 </button>
             </div>
@@ -251,50 +252,50 @@
             <!-- Parameters Grid -->
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label class="form-label-std">
+                    <label for="svc-max-startups" class="form-label-std">
                         <span>@L["Service.MaxStartupsLabel"]</span>
-                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.MaxStartupsHelp"]"></i>
+                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.MaxStartupsHelp"]" aria-label="@L["Service.MaxStartupsHelp"]"></i>
                     </label>
-                    <input type="text" class="form-control form-control-sm font-monospace" @bind="concurrencySettings.MaxStartups" disabled="@(!SessionState.CanManageSystem || isProcessing)" placeholder="@L["Service.MaxStartupsPlaceholder"]" />
+                    <input id="svc-max-startups" type="text" class="form-control form-control-sm font-monospace tabular-nums" @bind="concurrencySettings.MaxStartups" disabled="@(!SessionState.CanManageSystem || isProcessing)" placeholder="@L["Service.MaxStartupsPlaceholder"]" />
                 </div>
 
                 <div class="col-md-4">
-                    <label class="form-label-std">
+                    <label for="svc-max-sessions" class="form-label-std">
                         <span>@L["Service.MaxSessionsLabel"]</span>
-                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.MaxSessionsHelp"]"></i>
+                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.MaxSessionsHelp"]" aria-label="@L["Service.MaxSessionsHelp"]"></i>
                     </label>
-                    <input type="number" class="form-control form-control-sm" @bind="concurrencySettings.MaxSessions" min="1" max="500" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
+                    <input id="svc-max-sessions" type="number" class="form-control form-control-sm tabular-nums" @bind="concurrencySettings.MaxSessions" min="1" max="500" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
                 </div>
 
                 <div class="col-md-4">
-                    <label class="form-label-std">
+                    <label for="svc-client-alive-interval" class="form-label-std">
                         <span>@L["Service.ClientAliveIntervalLabel"]</span>
-                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.ClientAliveIntervalHelp"]"></i>
+                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.ClientAliveIntervalHelp"]" aria-label="@L["Service.ClientAliveIntervalHelp"]"></i>
                     </label>
                     <div class="input-group input-group-sm">
-                        <input type="number" class="form-control" @bind="concurrencySettings.ClientAliveInterval" min="0" max="3600" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
+                        <input id="svc-client-alive-interval" type="number" class="form-control tabular-nums" @bind="concurrencySettings.ClientAliveInterval" min="0" max="3600" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
                         <span class="input-group-text">@L["Service.SecondsUnit"]</span>
                     </div>
                 </div>
 
                 <div class="col-md-4">
-                    <label class="form-label-std">
+                    <label for="svc-client-alive-count" class="form-label-std">
                         <span>@L["Service.ClientAliveCountMaxLabel"]</span>
-                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.ClientAliveCountMaxHelp"]"></i>
+                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.ClientAliveCountMaxHelp"]" aria-label="@L["Service.ClientAliveCountMaxHelp"]"></i>
                     </label>
                     <div class="input-group input-group-sm">
-                        <input type="number" class="form-control" @bind="concurrencySettings.ClientAliveCountMax" min="1" max="20" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
+                        <input id="svc-client-alive-count" type="number" class="form-control tabular-nums" @bind="concurrencySettings.ClientAliveCountMax" min="1" max="20" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
                         <span class="input-group-text">@L["Service.TimesUnit"]</span>
                     </div>
                 </div>
 
                 <div class="col-md-4">
-                    <label class="form-label-std">
+                    <label for="svc-login-grace" class="form-label-std">
                         <span>@L["Service.LoginGraceTimeLabel"]</span>
-                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.LoginGraceTimeHelp"]"></i>
+                        <i class="bi bi-info-circle form-tooltip-icon" title="@L["Service.LoginGraceTimeHelp"]" aria-label="@L["Service.LoginGraceTimeHelp"]"></i>
                     </label>
                     <div class="input-group input-group-sm">
-                        <input type="number" class="form-control" @bind="concurrencySettings.LoginGraceTime" min="5" max="600" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
+                        <input id="svc-login-grace" type="number" class="form-control tabular-nums" @bind="concurrencySettings.LoginGraceTime" min="5" max="600" disabled="@(!SessionState.CanManageSystem || isProcessing)" />
                         <span class="input-group-text">@L["Service.SecondsUnit"]</span>
                     </div>
                 </div>
@@ -304,18 +305,18 @@
             {
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 pt-3 border-top">
                     <div class="small text-muted d-flex align-items-center gap-1">
-                        <i class="bi bi-info-circle text-primary"></i>
+                        <i class="bi bi-info-circle text-primary" aria-hidden="true"></i>
                         <span>@L["Service.ApplyRestartNote"]</span>
                     </div>
-                    <button class="btn btn-primary btn-sm fw-semibold" @onclick="SaveConcurrencySettings" disabled="@isProcessing">
+                    <button type="button" class="btn btn-primary btn-sm fw-semibold" @onclick="SaveConcurrencySettings" disabled="@isProcessing">
                         @if (isProcessing)
                         {
-                            <span class="spinner-border spinner-border-sm"></span>
+                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                             <span>@L["Service.ValidatingSaving"]</span>
                         }
                         else
                         {
-                            <i class="bi bi-check2-circle"></i>
+                            <i class="bi bi-check2-circle" aria-hidden="true"></i>
                             <span>@L["Service.ApplyAndValidate"]</span>
                         }
                     </button>
@@ -325,23 +326,23 @@
     </div>
 
     <!-- Zero-Config Group Block Setup -->
-    <div class="card border-0 shadow-sm rounded-3">
-        <div class="card-header bg-white border-bottom pt-3 pb-2 d-flex justify-content-between align-items-center">
-            <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                <i class="bi bi-lightning-charge-fill text-primary"></i>
+    <div class="card">
+        <div class="card-header bg-white pt-3 pb-2 d-flex justify-content-between align-items-center">
+            <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                <i class="bi bi-lightning-charge-fill text-primary" aria-hidden="true"></i>
                 <span>@L["Service.ZeroConfigTitle"]</span>
-            </h6>
+            </h2>
             @if (serviceInfo?.HasZeroConfigBlock == true)
             {
-                <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1">
-                    <i class="bi bi-check-circle-fill"></i>
+                <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2.5 py-1">
+                    <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
                     <span>@L["Service.ZeroConfigInstalled"]</span>
                 </span>
             }
             else if (SessionState.CanManageSystem)
             {
-                <button class="btn btn-warning btn-sm fw-bold text-dark" @onclick="InstallZeroConfig">
-                    <i class="bi bi-plus-circle-fill"></i>
+                <button type="button" class="btn btn-warning btn-sm fw-bold text-dark" @onclick="InstallZeroConfig" disabled="@isProcessing">
+                    <i class="bi bi-plus-circle-fill" aria-hidden="true"></i>
                     <span>@L["Service.ZeroConfigInstallBtn"]</span>
                 </button>
             }
@@ -540,5 +541,13 @@
     {
         alertMessage = msg;
         isAlertSuccess = success;
+        if (success)
+        {
+            Toast.ShowSuccess(msg);
+        }
+        else
+        {
+            Toast.ShowError(msg);
+        }
     }
 }

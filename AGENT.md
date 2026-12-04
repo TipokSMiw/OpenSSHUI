@@ -90,7 +90,7 @@ OpensshUI (Root Project - net8.0-windows)
 
 ### UI/UX & Blazor Component Standards:
 1. **Unified Visual Hierarchy:**
-   - ทุกหน้าใน `Components/Pages/` ต้องเริ่มต้นด้วย `.page-header` (ซ้าย: `<h3 class="page-title">` พร้อมไอคอนและคำอธิบายย่อย / ขวา: ปุ่ม Refresh และ Primary Action)
+   - ทุกหน้าใน `Components/Pages/` ต้องเริ่มต้นด้วย `.page-header` (ซ้าย: `<h1 class="page-title">` พร้อมไอคอนและคำอธิบายย่อย / ขวา: ปุ่ม Refresh และ Primary Action)
    - ถัดจาก Header เป็น Alert Banner -> Search & Filter Bar -> Data Card / Table
 2. **Strict Icon-Text Alignment & Zero Redundant Emojis:**
    - ใช้ Bootstrap Icons (`<i class="bi ..."></i>`) เท่านั้น **ห้ามใช้ Emoji หรืออักขระพิเศษที่ซ้ำซ้อนกับ Icon**

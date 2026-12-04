@@ -9,59 +9,62 @@
 
 @if (!SessionState.IsAuthenticated || !SessionState.IsAdmin)
 {
-    <!-- Unauthenticated State: Mandatory Center Login Screen -->
-    <div class="login-wrapper d-flex align-items-center justify-content-center">
-        <div class="card shadow-lg border-0 rounded-4 overflow-hidden" style="max-width: 440px; width: 100%;">
-            <div class="card-header bg-dark text-white text-center py-4 border-0 position-relative">
-                <div class="position-absolute top-0 end-0 p-2">
-                    <div class="btn-group btn-group-sm" role="group" title="@L["Layout.SwitchLanguageTooltip"]">
-                        <button type="button" class="btn @(L.IsThai ? "btn-primary" : "btn-outline-light") py-0 px-2" @onclick='() => SwitchLanguage("th")'>
-                            <i class="bi bi-translate me-1"></i>TH
+    <!-- Unauthenticated State: Clean Elevated Login Screen -->
+    <main class="login-wrapper d-flex align-items-center justify-content-center">
+        <div class="card shadow-lg rounded-4 overflow-hidden" style="max-width: 440px; width: 100%;">
+            <div class="bg-white text-center px-4 pt-4 pb-3 border-bottom position-relative">
+                <div class="position-absolute top-0 end-0 p-3">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="@L["Layout.SwitchLanguageTooltip"]" title="@L["Layout.SwitchLanguageTooltip"]">
+                        <button type="button" class="btn @(L.IsThai ? "btn-primary" : "btn-outline-secondary") py-0.5 px-2" @onclick='() => SwitchLanguage("th")'>
+                            <i class="bi bi-translate" aria-hidden="true"></i>
+                            <span>TH</span>
                         </button>
-                        <button type="button" class="btn @(!L.IsThai ? "btn-primary" : "btn-outline-light") py-0 px-2" @onclick='() => SwitchLanguage("en")'>
+                        <button type="button" class="btn @(!L.IsThai ? "btn-primary" : "btn-outline-secondary") py-0.5 px-2" @onclick='() => SwitchLanguage("en")'>
                             EN
                         </button>
                     </div>
                 </div>
-                <div class="d-inline-flex align-items-center justify-content-center bg-primary bg-opacity-25 text-primary rounded-circle mb-3 p-3">
-                    <i class="bi bi-shield-lock-fill fs-1 text-white"></i>
+                <div class="d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary-emphasis border border-primary-subtle rounded-3 mb-3"
+                     style="width: 3.5rem; height: 3.5rem;" aria-hidden="true">
+                    <i class="bi bi-shield-lock-fill fs-2"></i>
                 </div>
-                <h4 class="fw-bold mb-1">OpenSSH SFTP Admin</h4>
-                <p class="text-light text-opacity-75 small mb-0">@L["Layout.BrandSubtitle"]</p>
+                <h1 class="h4 fw-bold text-dark mb-1">OpenSSH SFTP Admin</h1>
+                <p class="text-muted small mb-0">@L["Layout.BrandSubtitle"]</p>
             </div>
 
             <div class="card-body p-4 bg-white">
                 <form @onsubmit="PerformLogin" @onsubmit:preventDefault="true">
                     <div class="alert alert-warning py-2 small d-flex align-items-center gap-2 mb-3">
-                        <i class="bi bi-exclamation-shield-fill flex-shrink-0 text-warning fs-5"></i>
+                        <i class="bi bi-shield-exclamation flex-shrink-0 text-warning-emphasis fs-5" aria-hidden="true"></i>
                         <div>@L["Layout.SecurityNotice"]</div>
                     </div>
 
                     @if (!string.IsNullOrEmpty(loginErrorMessage))
                     {
-                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3">
-                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
                             <div>@loginErrorMessage</div>
                         </div>
                     }
 
                     <div class="mb-3">
-                        <label class="form-label fw-bold small text-secondary">@L["Layout.Username"]</label>
+                        <label for="login-username" class="form-label-std">@L["Layout.Username"]</label>
                         <div class="input-group">
-                            <span class="input-group-text bg-light text-muted"><i class="bi bi-person"></i></span>
-                            <input type="text" class="form-control" @bind="loginUsername" @bind:event="oninput"
-                                   placeholder="@L["Layout.UsernamePlaceholder"]" autofocus />
+                            <span class="input-group-text bg-light text-muted" aria-hidden="true"><i class="bi bi-person"></i></span>
+                            <input id="login-username" type="text" class="form-control" @bind="loginUsername" @bind:event="oninput"
+                                   placeholder="@L["Layout.UsernamePlaceholder"]" autocomplete="username" autofocus />
                         </div>
                     </div>
 
                     <div class="mb-4">
-                        <label class="form-label fw-bold small text-secondary">@L["Layout.Password"]</label>
+                        <label for="login-password" class="form-label-std">@L["Layout.Password"]</label>
                         <div class="input-group">
-                            <span class="input-group-text bg-light text-muted"><i class="bi bi-key"></i></span>
-                            <input type="@(showPassword ? "text" : "password")" class="form-control" @bind="loginPassword" @bind:event="oninput"
-                                   placeholder="••••••••" />
-                            <button class="btn btn-outline-secondary" type="button" @onclick="() => showPassword = !showPassword" tabindex="-1" title="@L["Layout.TogglePassword"]">
-                                <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")"></i>
+                            <span class="input-group-text bg-light text-muted" aria-hidden="true"><i class="bi bi-key"></i></span>
+                            <input id="login-password" type="@(showPassword ? "text" : "password")" class="form-control" @bind="loginPassword" @bind:event="oninput"
+                                   placeholder="••••••••" autocomplete="current-password" />
+                            <button class="btn btn-outline-secondary" type="button" @onclick="() => showPassword = !showPassword"
+                                    aria-label="@L["Layout.TogglePassword"]" aria-pressed="@(showPassword ? "true" : "false")" title="@L["Layout.TogglePassword"]">
+                                <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i>
                             </button>
                         </div>
                     </div>
@@ -70,125 +73,146 @@
                             disabled="@isLoggingIn">
                         @if (isLoggingIn)
                         {
-                            <span class="spinner-border spinner-border-sm"></span>
+                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                             <span>@L["Layout.LoggingIn"]</span>
                         }
                         else
                         {
-                            <i class="bi bi-box-arrow-in-right"></i>
+                            <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
                             <span>@L["Layout.LoginSubmit"]</span>
                         }
                     </button>
                 </form>
 
-                <div class="mt-4 pt-3 border-top text-center text-muted small d-flex align-items-center justify-content-center gap-1" style="font-size: 0.8rem;">
-                    <i class="bi bi-info-circle"></i>
+                <div class="mt-4 pt-3 border-top text-center text-muted small d-flex align-items-center justify-content-center gap-1.5">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
                     <span>@L["Layout.LoginFooterInfo"]</span>
                 </div>
             </div>
         </div>
-    </div>
+    </main>
 }
 else
 {
     <!-- Authenticated State: Full Dashboard & Protected Operations -->
     <div class="page">
-        <div class="sidebar">
-            <NavMenu />
-        </div>
+        @if (isMobileMenuOpen)
+        {
+            <div class="sidebar-backdrop d-md-none" @onclick="CloseMobileMenu" aria-hidden="true"></div>
+        }
+
+        <aside class="sidebar @(isMobileMenuOpen ? "open" : "")" aria-label="Primary Navigation">
+            <NavMenu OnNavigate="CloseMobileMenu" />
+        </aside>
 
         <main>
-            <div class="top-row px-4 d-flex justify-content-between align-items-center bg-white border-bottom shadow-sm">
-                <div class="d-flex align-items-center gap-2">
-                    <span class="fw-semibold text-secondary small d-none d-md-inline-flex align-items-center gap-1">
-                        <i class="bi bi-hdd-rack text-primary"></i>
+            <header class="top-row px-3 px-md-4 d-flex justify-content-between align-items-center bg-white border-bottom">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary d-md-none"
+                            aria-expanded="@(isMobileMenuOpen ? "true" : "false")"
+                            aria-controls="primary-nav"
+                            aria-label="@L["Layout.ToggleMenu"]"
+                            @onclick="ToggleMobileMenu">
+                        <i class="bi bi-list fs-5" aria-hidden="true"></i>
+                    </button>
+
+                    <span class="fw-semibold text-secondary small d-none d-lg-inline-flex align-items-center gap-1.5">
+                        <i class="bi bi-hdd-rack text-primary" aria-hidden="true"></i>
                         <span>OpenSSH Host</span>
                     </span>
-                    <span class="action-divider d-none d-md-inline-block"></span>
+                    <span class="action-divider d-none d-lg-inline-block" aria-hidden="true"></span>
                     @if (serviceInfo != null)
                     {
                         @if (serviceInfo.Status == "Running")
                         {
-                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1"
-                                  role="button" title="@L["Layout.ManageServiceTooltip"]"
-                                  @onclick='() => Navigation.NavigateTo("service")'>
-                                <i class="bi bi-check-circle-fill"></i>
+                            <a href="service" class="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2.5 py-1 text-decoration-none"
+                               title="@L["Layout.ManageServiceTooltip"]">
+                                <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
                                 <span>sshd: Running</span>
-                            </span>
+                            </a>
                         }
                         else
                         {
-                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1"
-                                  role="button" title="@L["Layout.ManageServiceTooltip"]"
-                                  @onclick='() => Navigation.NavigateTo("service")'>
-                                <i class="bi bi-exclamation-circle-fill"></i>
+                            <a href="service" class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle px-2.5 py-1 text-decoration-none"
+                               title="@L["Layout.ManageServiceTooltip"]">
+                                <i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i>
                                 <span>sshd: @serviceInfo.Status</span>
-                            </span>
+                            </a>
                         }
 
                         @if (serviceInfo.HasZeroConfigBlock)
                         {
-                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 small" title="Zero-Config Reload Active">
-                                <i class="bi bi-lightning-charge-fill"></i>
+                            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle px-2.5 py-1 d-none d-xl-inline-flex" title="Zero-Config Reload Active">
+                                <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>
                                 <span>Zero-Config Active</span>
                             </span>
                         }
                     }
-                    <button class="btn btn-sm btn-outline-secondary py-0.5 px-2" title="@L["Layout.RefreshServiceTooltip"]" @onclick="RefreshServiceStatus">
-                        <i class="bi bi-arrow-clockwise"></i>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0.5 px-2"
+                            title="@L["Layout.RefreshServiceTooltip"]"
+                            aria-label="@L["Layout.RefreshServiceTooltip"]"
+                            @onclick="RefreshServiceStatus">
+                        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
                     </button>
                 </div>
 
-                <div class="d-flex align-items-center gap-2">
-                    <div class="btn-group btn-group-sm" role="group" title="@L["Layout.SwitchLanguageTooltip"]">
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="@L["Layout.SwitchLanguageTooltip"]" title="@L["Layout.SwitchLanguageTooltip"]">
                         <button type="button" class="btn @(L.IsThai ? "btn-primary" : "btn-outline-secondary") py-0.5 px-2" @onclick='() => SwitchLanguage("th")'>
-                            <i class="bi bi-translate me-1"></i>TH
+                            <i class="bi bi-translate" aria-hidden="true"></i>
+                            <span>TH</span>
                         </button>
                         <button type="button" class="btn @(!L.IsThai ? "btn-primary" : "btn-outline-secondary") py-0.5 px-2" @onclick='() => SwitchLanguage("en")'>
                             EN
                         </button>
                     </div>
-                    <span class="action-divider"></span>
-                    <div class="d-flex align-items-center gap-2 pe-2">
-                        <i class="bi bi-person-circle fs-5 text-primary"></i>
+                    <span class="action-divider d-none d-sm-inline-block" aria-hidden="true"></span>
+                    <div class="d-none d-sm-flex align-items-center gap-2 pe-1">
+                        <i class="bi bi-person-circle fs-5 text-primary" aria-hidden="true"></i>
                         <div class="d-flex flex-column text-end">
                             <div class="d-flex align-items-center justify-content-end gap-1.5">
-                                <span class="fw-bold small lh-1">@SessionState.DisplayName</span>
+                                <span class="fw-bold small lh-sm text-dark">@SessionState.DisplayName</span>
                                 @if (SessionState.Role == WebAdminRole.SuperAdmin)
                                 {
-                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;">Super Admin</span>
+                                    <span class="badge badge-micro bg-primary-subtle text-primary-emphasis border border-primary-subtle">Super Admin</span>
                                 }
                                 else if (SessionState.Role == WebAdminRole.Operator)
                                 {
-                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.65rem;">Operator</span>
+                                    <span class="badge badge-micro bg-warning-subtle text-warning-emphasis border border-warning-subtle">Operator</span>
                                 }
                                 else if (SessionState.Role == WebAdminRole.Auditor)
                                 {
-                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle" style="font-size: 0.65rem;">Auditor</span>
+                                    <span class="badge badge-micro bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">Auditor</span>
                                 }
                             </div>
-                            <span class="text-muted" style="font-size: 0.75rem;">@SessionState.CurrentUsername</span>
+                            <span class="text-muted d-none d-lg-block" style="font-size: 0.75rem;">@SessionState.CurrentUsername</span>
                         </div>
                     </div>
-                    <span class="action-divider"></span>
-                    <button class="btn btn-sm btn-outline-danger" @onclick="Logout" title="@L["Layout.LogoutTooltip"]">
-                        <i class="bi bi-box-arrow-right"></i>
-                        <span>@L["Layout.Logout"]</span>
+                    <span class="action-divider" aria-hidden="true"></span>
+                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="Logout"
+                            aria-label="@L["Layout.LogoutTooltip"]" title="@L["Layout.LogoutTooltip"]">
+                        <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                        <span class="d-none d-md-inline">@L["Layout.Logout"]</span>
                     </button>
                 </div>
-            </div>
+            </header>
 
-            <article class="content px-4 py-3">
-                @Body
+            <article class="content px-3 px-md-4 py-3">
+                <div class="page-container">
+                    @Body
+                </div>
             </article>
         </main>
     </div>
+
+    <UiToastHost />
 }
 
-<div id="blazor-error-ui">
+<div id="blazor-error-ui" role="alert">
     <span>@L["Layout.UnhandledError"]</span>
     <a href="" class="reload ms-2">@L["Layout.ReloadPage"]</a>
-    <a class="dismiss" title="@L["Layout.DismissAlert"]"><i class="bi bi-x-lg"></i></a>
+    <a class="dismiss" aria-label="@L["Layout.DismissAlert"]" title="@L["Layout.DismissAlert"]"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
 </div>
 
 @code {
@@ -198,17 +222,32 @@ else
     private string? loginErrorMessage;
     private bool isLoggingIn = false;
     private bool showPassword = false;
+    private bool isMobileMenuOpen = false;
 
     protected override void OnInitialized()
     {
         SessionState.OnChange += StateHasChanged;
         UserSessionState.OnGlobalUserStatusChanged += HandleGlobalUserStatusChanged;
         L.OnLanguageChanged += StateHasChanged;
+        Navigation.LocationChanged += HandleLocationChanged;
         if (SessionState.IsAuthenticated)
         {
             RefreshServiceStatus();
         }
     }
+
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (isMobileMenuOpen)
+        {
+            isMobileMenuOpen = false;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ToggleMobileMenu() => isMobileMenuOpen = !isMobileMenuOpen;
+
+    private void CloseMobileMenu() => isMobileMenuOpen = false;
 
     private void HandleGlobalUserStatusChanged(string affectedCanonicalUser)
     {
@@ -293,6 +332,7 @@ else
         }
         SessionState.Logout();
         serviceInfo = null;
+        isMobileMenuOpen = false;
         loginPassword = "";
         loginErrorMessage = null;
     }
@@ -302,5 +342,6 @@ else
         SessionState.OnChange -= StateHasChanged;
         UserSessionState.OnGlobalUserStatusChanged -= HandleGlobalUserStatusChanged;
         L.OnLanguageChanged -= StateHasChanged;
+        Navigation.LocationChanged -= HandleLocationChanged;
     }
 }

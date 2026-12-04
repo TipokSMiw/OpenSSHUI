@@ -130,8 +130,10 @@ public class OwaspTop10SecurityAuditTests
 
         var appRazorPath = Path.Combine(root, "Components", "App.razor");
         var appRazorText = File.ReadAllText(appRazorPath);
-        Assert.Contains("crossorigin=\"anonymous\"", appRazorText);
-        Assert.Contains("referrerpolicy=\"no-referrer\"", appRazorText);
+        Assert.Contains("lib/bootstrap-icons/bootstrap-icons.min.css", appRazorText);
+        Assert.DoesNotContain("cdn.jsdelivr.net", appRazorText);
+        Assert.True(File.Exists(Path.Combine(root, "wwwroot", "lib", "bootstrap-icons", "bootstrap-icons.min.css")));
+        Assert.True(File.Exists(Path.Combine(root, "wwwroot", "lib", "bootstrap-icons", "fonts", "bootstrap-icons.woff2")));
     }
 
     [Fact]
@@ -463,7 +465,8 @@ public class OwaspTop10SecurityAuditTests
 
         var root = FindProjectRoot();
         var programText = File.ReadAllText(Path.Combine(root, "Program.cs"));
-        Assert.Contains("img-src 'self' https://cdn.jsdelivr.net data:;", programText);
+        Assert.Contains("img-src 'self' data:;", programText);
+        Assert.DoesNotContain("cdn.jsdelivr.net", programText);
     }
 
     [Fact]
@@ -505,11 +508,10 @@ public class OwaspTop10SecurityAuditTests
         Assert.DoesNotContain("'unsafe-inline'", cspMatch.Value);
         Assert.Contains("SecureAppDataDirectory(dbDir)", programText);
 
-        // 2. App.razor external app.js & SRI integrity on Bootstrap Icons CSS, no inline <script>
+        // 2. App.razor external app.js & self-hosted Bootstrap Icons CSS, no inline <script>
         var appRazorText = File.ReadAllText(Path.Combine(root, "Components", "App.razor"));
-        Assert.Contains("integrity=\"sha384-", appRazorText);
-        Assert.Contains("crossorigin=\"anonymous\"", appRazorText);
-        Assert.Contains("referrerpolicy=\"no-referrer\"", appRazorText);
+        Assert.Contains("lib/bootstrap-icons/bootstrap-icons.min.css", appRazorText);
+        Assert.DoesNotContain("cdn.jsdelivr.net", appRazorText);
         Assert.Contains("src=\"app.js", appRazorText);
         Assert.False(Regex.IsMatch(appRazorText, @"<script(?![^>]*\bsrc=)[^>]*>", RegexOptions.IgnoreCase),
             "App.razor must not contain inline <script> blocks.");

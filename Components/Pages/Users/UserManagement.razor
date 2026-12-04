@@ -10,6 +10,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JSRuntime
 @inject ILocalizationService L
+@inject IToastService Toast
 @implements IDisposable
 
 <PageTitle>SFTP Users - OpensshUI</PageTitle>
@@ -18,21 +19,21 @@
     <!-- Standardized Page Header -->
     <div class="page-header">
         <div>
-            <h3 class="page-title">
-                <i class="bi bi-people-fill text-primary"></i>
+            <h1 class="page-title">
+                <i class="bi bi-people-fill text-primary" aria-hidden="true"></i>
                 <span>@L["Users.Title"]</span>
-            </h3>
+            </h1>
             <p class="text-muted small mb-0">@L["Users.Subtitle"]</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadData">
-                <i class="bi bi-arrow-clockwise"></i>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadData" disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin-icon" : "")" aria-hidden="true"></i>
                 <span>@L["Common.Refresh"]</span>
             </button>
             @if (SessionState.CanManageSftp)
             {
-                <button class="btn btn-primary btn-sm" @onclick="OpenCreateUserModal">
-                    <i class="bi bi-person-plus-fill"></i>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreateUserModal">
+                    <i class="bi bi-person-plus-fill" aria-hidden="true"></i>
                     <span>@L["Users.AddBtn"]</span>
                 </button>
             }
@@ -42,42 +43,47 @@
     @if (!string.IsNullOrEmpty(alertMessage))
     {
         <div class="alert @(isAlertSuccess ? "alert-success" : "alert-danger") alert-dismissible fade show py-2 small d-flex align-items-center gap-2" role="alert">
-            <i class="bi @(isAlertSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") flex-shrink-0"></i>
+            <i class="bi @(isAlertSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") flex-shrink-0" aria-hidden="true"></i>
             <div>@alertMessage</div>
-            <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+            <button type="button" class="btn-close" aria-label="@L["Common.Close"]" @onclick="() => alertMessage = null"></button>
         </div>
     }
 
+    @{
+        var filteredUsers = FilteredUsers.ToList();
+    }
+
     <!-- Search & Filter Bar -->
-    <div class="card border-0 shadow-sm rounded-3 mb-3">
+    <div class="card mb-3">
         <div class="card-body py-2.5 px-3">
             <div class="row g-2 align-items-end">
                 <div class="col-md-4">
-                    <label class="form-label small fw-bold mb-1">@L["Users.SearchLabel"]</label>
+                    <label for="users-search" class="form-label-std mb-1">@L["Users.SearchLabel"]</label>
                     <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                        <input type="text" class="form-control border-start-0" placeholder="@L["Users.SearchPlaceholder"]" @bind="searchTerm" @bind:event="oninput" />
+                        <span class="input-group-text bg-white border-end-0 text-muted" aria-hidden="true"><i class="bi bi-search"></i></span>
+                        <input id="users-search" type="text" class="form-control border-start-0" placeholder="@L["Users.SearchPlaceholder"]"
+                               value="@searchTerm" @oninput="OnSearchInput" />
                     </div>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label small fw-bold mb-1">@L["Users.AccountTypeLabel"]</label>
-                    <select class="form-select form-select-sm" @bind="accountTypeFilter">
+                    <label for="users-type-filter" class="form-label-std mb-1">@L["Users.AccountTypeLabel"]</label>
+                    <select id="users-type-filter" class="form-select form-select-sm" @bind="accountTypeFilter">
                         <option value="">@L["Users.AllAccountTypes"]</option>
                         <option value="LocalWindows">Local Windows</option>
                         <option value="ActiveDirectory">Active Directory</option>
                     </select>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label small fw-bold mb-1">@L["Users.StatusLabel"]</label>
-                    <select class="form-select form-select-sm" @bind="statusFilter">
+                    <label for="users-status-filter" class="form-label-std mb-1">@L["Users.StatusLabel"]</label>
+                    <select id="users-status-filter" class="form-select form-select-sm" @bind="statusFilter">
                         <option value="">@L["Users.AllStatuses"]</option>
                         <option value="Active">@L["Users.StatusActiveOption"]</option>
                         <option value="Disabled">@L["Users.StatusDisabledOption"]</option>
                     </select>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label small fw-bold mb-1">@L["Users.GroupFilterLabel"]</label>
-                    <select class="form-select form-select-sm" @bind="groupFilter">
+                    <label for="users-group-filter" class="form-label-std mb-1">@L["Users.GroupFilterLabel"]</label>
+                    <select id="users-group-filter" class="form-select form-select-sm" @bind="groupFilter">
                         <option value="">@L["Users.AllGroups"]</option>
                         @foreach (var g in availableGroups)
                         {
@@ -88,13 +94,13 @@
                 <div class="col-md-2 d-flex justify-content-end align-items-center gap-2">
                     @if (HasActiveFilter)
                     {
-                        <button class="btn btn-outline-secondary btn-sm py-0.5 px-2" title="@L["Groups.ClearAllFiltersTooltip"]" @onclick="ClearFilters">
-                            <i class="bi bi-x-circle"></i>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2" title="@L["Groups.ClearAllFiltersTooltip"]" @onclick="ClearFilters">
+                            <i class="bi bi-x-circle" aria-hidden="true"></i>
                             <span>@L["Users.ClearBtn"]</span>
                         </button>
                     }
-                    <span class="text-muted small text-nowrap">
-                        @L.Get("Users.ShowingCount", users == null ? 0 : FilteredUsers.Count())
+                    <span class="text-muted small text-nowrap tabular-nums">
+                        @L.Get("Users.ShowingCount", users == null ? 0 : filteredUsers.Count)
                     </span>
                 </div>
             </div>
@@ -102,27 +108,38 @@
     </div>
 
     <!-- Users Table -->
-    <div class="card border-0 shadow-sm rounded-3">
+    <div class="card">
         <div class="card-body p-0">
-            @if (users == null)
+            @if (users == null || isLoading)
             {
-                <div class="text-center py-5">
-                    <span class="spinner-border spinner-border-sm text-primary"></span>
-                    <p class="text-muted small mt-2 mb-0">@L["Users.Loading"]</p>
-                </div>
+                <UiTableSkeleton Rows="6" Columns="8" AriaLabel="@L["Users.Loading"]" />
             }
-            else if (!FilteredUsers.Any())
+            else if (filteredUsers.Count == 0)
             {
-                <div class="text-center text-muted py-5">
-                    <i class="bi bi-person-x fs-1 d-block mb-2"></i>
-                    <p class="mb-0">@L["Users.Empty"]</p>
-                </div>
+                @if (HasActiveFilter)
+                {
+                    <UiEmptyState IconClass="bi-funnel"
+                                  Title="@L["Common.NoFilterMatchTitle"]"
+                                  Description="@L["Common.NoFilterMatchDesc"]"
+                                  ActionText="@L["Common.ClearFilters"]"
+                                  ActionIconClass="bi-x-circle"
+                                  ActionButtonClass="btn-outline-secondary"
+                                  OnAction="ClearFilters" />
+                }
+                else
+                {
+                    <UiEmptyState IconClass="bi-person-x"
+                                  Title="@L["Users.Empty"]"
+                                  ActionText="@(SessionState.CanManageSftp ? L["Users.AddBtn"] : null)"
+                                  ActionIconClass="bi-person-plus-fill"
+                                  OnAction="OpenCreateUserModal" />
+                }
             }
             else
             {
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light small text-muted">
+                    <table class="table ui-table table-hover align-middle mb-0">
+                        <thead>
                             <tr>
                                 <th class="ps-3">@L["Users.ColUser"]</th>
                                 <th>@L["Users.ColGroups"]</th>
@@ -135,12 +152,12 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var user in FilteredUsers)
+                            @foreach (var user in filteredUsers)
                             {
                                 <tr>
                                     <td class="ps-3">
                                         <div class="d-flex align-items-center gap-2">
-                                            <i class="bi @(user.AccountType == SftpAccountType.LocalWindows ? "bi-person-badge text-primary" : "bi-diagram-3 text-info") fs-5"></i>
+                                            <i class="bi @(user.AccountType == SftpAccountType.LocalWindows ? "bi-person-badge text-primary" : "bi-diagram-3 text-info-emphasis") fs-5" aria-hidden="true"></i>
                                             <div>
                                                 <div class="fw-bold">@user.Username</div>
                                                 <small class="text-muted">
@@ -160,8 +177,8 @@
                                             <div class="d-flex flex-wrap gap-1">
                                                 @foreach (var ug in user.UserGroups)
                                                 {
-                                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle small">
-                                                        <i class="bi bi-collection"></i>
+                                                    <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                                                        <i class="bi bi-collection" aria-hidden="true"></i>
                                                         <span>@(ug.Group?.Name ?? ug.GroupId)</span>
                                                     </span>
                                                 }
@@ -172,81 +189,88 @@
                                         @if (!string.IsNullOrEmpty(user.CustomRootPath))
                                         {
                                             <div class="path-badge path-badge-custom" title="@L.Get("Users.CustomRootTooltip", user.CustomRootPath)">
-                                                <i class="bi bi-folder-symlink-fill"></i>
+                                                <i class="bi bi-folder-symlink-fill" aria-hidden="true"></i>
                                                 <span class="path-text">@user.CustomRootPath</span>
-                                                <span class="badge bg-primary text-white ms-1 px-1.5 py-0.5" style="font-size: 0.65rem;">CUSTOM</span>
+                                                <span class="badge badge-micro bg-primary text-white ms-1 px-1.5 py-0.5">CUSTOM</span>
                                             </div>
                                         }
                                         else
                                         {
                                             <div class="path-badge path-badge-default" title="@L.Get("Users.DefaultRootTooltip", user.HomeDirectory)">
-                                                <i class="bi bi-folder2-open"></i>
+                                                <i class="bi bi-folder2-open" aria-hidden="true"></i>
                                                 <span class="path-text">@user.HomeDirectory</span>
                                             </div>
                                         }
                                     </td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-primary py-0.5 px-2.5 rounded-pill" title="@L["Users.KeysTooltip"]" @onclick="() => OpenKeyManagerModal(user)">
-                                            <i class="bi bi-key-fill"></i>
+                                        <button type="button" class="btn btn-sm btn-outline-primary py-0.5 px-2.5 rounded-pill tabular-nums" title="@L["Users.KeysTooltip"]" @onclick="() => OpenKeyManagerModal(user)">
+                                            <i class="bi bi-key-fill" aria-hidden="true"></i>
                                             <span>@user.PublicKeys.Count</span>
                                         </button>
                                     </td>
-                                    <td class="small text-muted font-monospace">
+                                    <td class="small text-muted font-monospace tabular-nums">
                                         @if (userStorageMap.TryGetValue(user.Username, out var bytes))
                                         {
                                             @FormatBytes(bytes)
                                         }
                                         else
                                         {
-                                            <span class="text-muted" title="@L["Users.CalculatingStorage"]">...</span>
+                                            <span class="skeleton-line" style="width: 3.75rem; height: 0.75rem;" title="@L["Users.CalculatingStorage"]"></span>
                                         }
                                     </td>
                                     <td>
                                         @if (user.IsActive)
                                         {
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle">
-                                                <i class="bi bi-check-circle-fill"></i>
+                                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                                                <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
                                                 <span>Active</span>
                                             </span>
                                         }
                                         else
                                         {
-                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                                                <i class="bi bi-pause-circle-fill"></i>
+                                            <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                                                <i class="bi bi-pause-circle-fill" aria-hidden="true"></i>
                                                 <span>Disabled</span>
                                             </span>
                                         }
                                     </td>
-                                    <td class="small text-muted text-nowrap font-monospace">@user.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</td>
+                                    <td class="small text-muted text-nowrap font-monospace tabular-nums">@user.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</td>
                                     <td class="text-end pe-3">
                                         <div class="action-bar">
                                             @if (SessionState.CanManageSftp)
                                             {
-                                                <button class="btn btn-sm btn-outline-secondary" title="@L["Users.EditUserTooltip"]" @onclick="() => OpenEditUserModal(user)">
-                                                    <i class="bi bi-pencil-square"></i>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" title="@L["Users.EditUserTooltip"]" @onclick="() => OpenEditUserModal(user)">
+                                                    <i class="bi bi-pencil-square" aria-hidden="true"></i>
                                                     <span>@L["Common.Edit"]</span>
                                                 </button>
                                             }
-                                            <button class="btn btn-sm btn-outline-primary" title="@L["Users.BrowseFilesTooltip"]" @onclick='() => Navigation.NavigateTo($"files/{user.Username}")'>
-                                                <i class="bi bi-folder2-open"></i>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" title="@L["Users.BrowseFilesTooltip"]" @onclick='() => Navigation.NavigateTo($"files/{user.Username}")'>
+                                                <i class="bi bi-folder2-open" aria-hidden="true"></i>
                                                 <span>@L["Groups.FilesBtn"]</span>
                                             </button>
                                             @if (SessionState.CanManageSftp)
                                             {
                                                 @if (user.AccountType == SftpAccountType.LocalWindows)
                                                 {
-                                                    <button class="btn btn-sm btn-outline-secondary" title="@L["Users.ResetPwdTooltip"]" @onclick="() => OpenResetPasswordModal(user)">
-                                                        <i class="bi bi-shield-lock"></i>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                            title="@L["Users.ResetPwdTooltip"]"
+                                                            aria-label="@($"{L["Users.ResetPwdTooltip"]} {user.Username}")"
+                                                            @onclick="() => OpenResetPasswordModal(user)">
+                                                        <i class="bi bi-shield-lock" aria-hidden="true"></i>
                                                     </button>
                                                 }
-                                                <button class="btn btn-sm @(user.IsActive ? "btn-outline-warning" : "btn-outline-success")"
+                                                <button type="button" class="btn btn-sm @(user.IsActive ? "btn-outline-warning text-dark" : "btn-outline-success")"
                                                         title="@(user.IsActive ? L["Users.SuspendTooltip"] : L["Users.ActivateTooltip"])"
+                                                        aria-label="@($"{(user.IsActive ? L["Users.SuspendTooltip"] : L["Users.ActivateTooltip"])} {user.Username}")"
                                                         @onclick="() => ToggleUserStatus(user)">
-                                                    <i class="bi @(user.IsActive ? "bi-pause-fill" : "bi-play-fill")"></i>
+                                                    <i class="bi @(user.IsActive ? "bi-pause-fill" : "bi-play-fill")" aria-hidden="true"></i>
                                                 </button>
-                                                <span class="action-divider"></span>
-                                                <button class="btn btn-sm btn-outline-danger" title="@L["Users.DeleteUserTooltip"]" @onclick="() => OpenDeleteUserModal(user)">
-                                                    <i class="bi bi-trash3"></i>
+                                                <span class="action-divider" aria-hidden="true"></span>
+                                                <button type="button" class="btn btn-sm btn-outline-danger"
+                                                        title="@L["Users.DeleteUserTooltip"]"
+                                                        aria-label="@($"{L["Common.Delete"]} {user.Username}")"
+                                                        @onclick="() => OpenDeleteUserModal(user)">
+                                                    <i class="bi bi-trash3" aria-hidden="true"></i>
                                                 </button>
                                             }
                                         </div>
@@ -262,1067 +286,1029 @@
 </div>
 
 <!-- Modal: Create SFTP User -->
-@if (isCreateModalOpen)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-person-plus-fill text-primary"></i>
-                        <span>@L["Users.CreateModalTitle"]</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => isCreateModalOpen = false"></button>
+<UiModal IsOpen="isCreateModalOpen"
+         Title="@L["Users.CreateModalTitle"]"
+         IconClass="bi-person-plus-fill"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-lg"
+         OnClose="() => isCreateModalOpen = false">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(modalErrorMessage))
+        {
+            <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3" role="alert">
+                <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                <div>@modalErrorMessage</div>
+            </div>
+        }
+
+        <!-- Step 1: Account Type & Identity -->
+        <div class="form-step-header">
+            <div class="form-step-title">
+                <span class="form-step-badge">1</span>
+                <span>@L["Users.CreateStep1Title"]</span>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3" role="radiogroup" aria-label="@L["Users.CreateStep1Title"]">
+            <div class="col-md-6">
+                <UiSelectionCard IsSelected="@(newUser.AccountType == SftpAccountType.LocalWindows)"
+                                 Title="Local Windows User"
+                                 Description="@L["Users.LocalUserDesc"]"
+                                 IconClass="bi-person-badge text-primary"
+                                 OnSelect="OnSelectLocalAccountType" />
+            </div>
+            <div class="col-md-6">
+                <UiSelectionCard IsSelected="@(newUser.AccountType == SftpAccountType.ActiveDirectory)"
+                                 Title="Active Directory (LDAP)"
+                                 Description="@L["Users.AdUserDesc"]"
+                                 IconClass="bi-diagram-3 text-info-emphasis"
+                                 OnSelect="OnSelectAdAccountType" />
+            </div>
+        </div>
+
+        @if (newUser.AccountType == SftpAccountType.ActiveDirectory)
+        {
+            @if (!isLdapEnabledInConfig)
+            {
+                <div class="alert alert-warning py-2 px-3 small d-flex align-items-center gap-2 mb-3" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill text-warning-emphasis flex-shrink-0" aria-hidden="true"></i>
+                    <div>
+                        <strong>@L["Users.LdapDisabledTitle"]</strong>
+                        @L["Users.LdapDisabledDesc"]
+                        <a href="/settings" class="alert-link">@L["Users.LdapDisabledLink"]</a> @L["Users.LdapDisabledSuffix"]
+                    </div>
                 </div>
-                <div class="modal-body p-4">
-                    @if (!string.IsNullOrEmpty(modalErrorMessage))
-                    {
-                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3">
-                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                            <div>@modalErrorMessage</div>
-                        </div>
-                    }
+            }
 
-                    <!-- Step 1: Account Type & Identity -->
-                    <div class="form-step-header">
-                        <div class="form-step-title">
-                            <span class="form-step-badge">1</span>
-                            <span>@L["Users.CreateStep1Title"]</span>
-                        </div>
-                    </div>
+            <div class="p-3 mb-3 bg-light rounded-3 border">
+                <label for="user-ad-search" class="form-label-std d-flex align-items-center gap-1.5 mb-2">
+                    <i class="bi bi-diagram-3-fill text-primary" aria-hidden="true"></i>
+                    <span>@L["Users.AdSearchTitle"]</span>
+                </label>
 
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <div class="selection-card @(newUser.AccountType == SftpAccountType.LocalWindows ? "active" : "")"
-                                 @onclick="OnSelectLocalAccountType">
-                                <div>
-                                    <div class="fw-bold small d-flex align-items-center gap-2">
-                                        <i class="bi @(newUser.AccountType == SftpAccountType.LocalWindows ? "bi-check-circle-fill text-primary" : "bi-circle text-muted") fs-6"></i>
-                                        <i class="bi bi-person-badge text-primary"></i>
-                                        <span>Local Windows User</span>
-                                    </div>
-                                    <div class="form-hint mt-1" style="padding-left: 1.6rem;">
-                                        @L["Users.LocalUserDesc"]
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="selection-card @(newUser.AccountType == SftpAccountType.ActiveDirectory ? "active" : "")"
-                                 @onclick="OnSelectAdAccountType">
-                                <div>
-                                    <div class="fw-bold small d-flex align-items-center gap-2">
-                                        <i class="bi @(newUser.AccountType == SftpAccountType.ActiveDirectory ? "bi-check-circle-fill text-primary" : "bi-circle text-muted") fs-6"></i>
-                                        <i class="bi bi-diagram-3 text-info"></i>
-                                        <span>Active Directory (LDAP)</span>
-                                    </div>
-                                    <div class="form-hint mt-1" style="padding-left: 1.6rem;">
-                                        @L["Users.AdUserDesc"]
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    @if (newUser.AccountType == SftpAccountType.ActiveDirectory)
-                    {
-                        @if (!isLdapEnabledInConfig)
+                <div class="input-group input-group-sm mb-2">
+                    <input id="user-ad-search" type="text" class="form-control" placeholder="@L["Users.AdSearchPlaceholder"]"
+                           @bind="adSearchQuery" @bind:event="oninput" @onkeydown="HandleAdSearchKeyDown" disabled="@isSearchingAd" />
+                    <button class="btn btn-primary" type="button" @onclick="SearchActiveDirectory" disabled="@isSearchingAd">
+                        @if (isSearchingAd)
                         {
-                            <div class="alert alert-warning py-2 px-3 small d-flex align-items-center gap-2 mb-3" role="alert">
-                                <i class="bi bi-exclamation-triangle-fill text-warning flex-shrink-0"></i>
-                                <div>
-                                    <strong>@L["Users.LdapDisabledTitle"]</strong>
-                                    @L["Users.LdapDisabledDesc"]
-                                    <a href="/settings" class="alert-link">@L["Users.LdapDisabledLink"]</a> @L["Users.LdapDisabledSuffix"]
-                                </div>
-                            </div>
+                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                            <span>@L["Users.Searching"]</span>
                         }
+                        else
+                        {
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <span>@L["WebAdmins.AdSearchBtn"]</span>
+                        }
+                    </button>
+                </div>
 
-                        <div class="p-3 mb-3 bg-light rounded border">
-                            <label class="form-label fw-bold small d-flex align-items-center gap-1.5 mb-2">
-                                <i class="bi bi-diagram-3-fill text-primary"></i>
-                                <span>@L["Users.AdSearchTitle"]</span>
-                            </label>
+                @if (!string.IsNullOrEmpty(adSearchError))
+                {
+                    <div class="alert alert-danger py-1.5 px-2.5 small mb-2 d-flex align-items-center gap-2" role="alert">
+                        <i class="bi bi-exclamation-circle-fill flex-shrink-0" aria-hidden="true"></i>
+                        <div>@adSearchError</div>
+                    </div>
+                }
 
-                            <div class="input-group input-group-sm mb-2">
-                                <input type="text" class="form-control" placeholder="@L["Users.AdSearchPlaceholder"]"
-                                       @bind="adSearchQuery" @bind:event="oninput" @onkeydown="HandleAdSearchKeyDown" disabled="@isSearchingAd" />
-                                <button class="btn btn-primary" type="button" @onclick="SearchActiveDirectory" disabled="@isSearchingAd">
-                                    @if (isSearchingAd)
+                @if (!string.IsNullOrEmpty(adSearchInfo))
+                {
+                    <div class="text-muted small py-1.5 px-2 bg-white rounded border d-flex align-items-center gap-2">
+                        <i class="bi bi-info-circle text-primary" aria-hidden="true"></i>
+                        <span>@adSearchInfo</span>
+                    </div>
+                }
+
+                @if (adSearchResults.Any())
+                {
+                    <div class="list-group list-group-flush border rounded-3 bg-white shadow-sm mt-2" style="max-height: 180px; overflow-y: auto;">
+                        @foreach (var adUser in adSearchResults)
+                        {
+                            bool isAlreadyAdded = users != null && users.Any(u => string.Equals(u.Username, adUser.SamAccountName, StringComparison.OrdinalIgnoreCase));
+                            <div class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 @(isAlreadyAdded ? "bg-light opacity-75" : "")">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i class="bi bi-person-badge text-primary fs-5" aria-hidden="true"></i>
+                                    <div>
+                                        <strong class="font-monospace">@adUser.SamAccountName</strong>
+                                        <span class="text-muted small ms-2">(@adUser.DisplayName)</span>
+                                        @if (!string.IsNullOrWhiteSpace(adUser.Email))
+                                        {
+                                            <div class="small text-muted font-monospace"><i class="bi bi-envelope" aria-hidden="true"></i> @adUser.Email</div>
+                                        }
+                                    </div>
+                                </div>
+                                <div>
+                                    @if (isAlreadyAdded)
                                     {
-                                        <span class="spinner-border spinner-border-sm me-1" role="status"></span>
-                                        <span>@L["Users.Searching"]</span>
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">
+                                            <i class="bi bi-check2" aria-hidden="true"></i> @L["Users.AlreadyAdded"]
+                                        </span>
                                     }
                                     else
                                     {
-                                        <i class="bi bi-search me-1"></i>
-                                        <span>@L["WebAdmins.AdSearchBtn"]</span>
+                                        <button type="button" class="btn btn-sm btn-primary py-0.5 px-2.5" @onclick="() => SelectAdUser(adUser)">
+                                            <i class="bi bi-check-lg" aria-hidden="true"></i> @L["Users.SelectThisUser"]
+                                        </button>
                                     }
-                                </button>
-                            </div>
-
-                            @if (!string.IsNullOrEmpty(adSearchError))
-                            {
-                                <div class="alert alert-danger py-1.5 px-2.5 small mb-2 d-flex align-items-center gap-2">
-                                    <i class="bi bi-exclamation-circle-fill flex-shrink-0"></i>
-                                    <div>@adSearchError</div>
-                                </div>
-                            }
-
-                            @if (!string.IsNullOrEmpty(adSearchInfo))
-                            {
-                                <div class="text-muted small py-1.5 px-2 bg-white rounded border d-flex align-items-center gap-2">
-                                    <i class="bi bi-info-circle text-primary"></i>
-                                    <span>@adSearchInfo</span>
-                                </div>
-                            }
-
-                            @if (adSearchResults.Any())
-                            {
-                                <div class="list-group list-group-flush border rounded bg-white shadow-sm mt-2" style="max-height: 180px; overflow-y: auto;">
-                                    @foreach (var adUser in adSearchResults)
-                                    {
-                                        bool isAlreadyAdded = users != null && users.Any(u => string.Equals(u.Username, adUser.SamAccountName, StringComparison.OrdinalIgnoreCase));
-                                        <div class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 @(isAlreadyAdded ? "bg-light opacity-75" : "")">
-                                            <div class="d-flex align-items-center gap-2">
-                                                <i class="bi bi-person-badge text-primary fs-5"></i>
-                                                <div>
-                                                    <strong class="font-monospace">@adUser.SamAccountName</strong>
-                                                    <span class="text-muted small ms-2">(@adUser.DisplayName)</span>
-                                                    @if (!string.IsNullOrWhiteSpace(adUser.Email))
-                                                    {
-                                                        <div class="small text-muted font-monospace"><i class="bi bi-envelope"></i> @adUser.Email</div>
-                                                    }
-                                                </div>
-                                            </div>
-                                            <div>
-                                                @if (isAlreadyAdded)
-                                                {
-                                                    <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle small">
-                                                        <i class="bi bi-check2"></i> @L["Users.AlreadyAdded"]
-                                                    </span>
-                                                }
-                                                else
-                                                {
-                                                    <button type="button" class="btn btn-sm btn-primary py-0.5 px-2.5" @onclick="() => SelectAdUser(adUser)">
-                                                        <i class="bi bi-check-lg"></i> @L["Users.SelectThisUser"]
-                                                    </button>
-                                                }
-                                            </div>
-                                        </div>
-                                    }
-                                </div>
-                            }
-                        </div>
-
-                        @if (selectedAdUser != null)
-                        {
-                            <div class="card border border-primary-subtle bg-primary-subtle rounded-3 p-3 mb-3">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div class="d-flex align-items-center gap-2.5">
-                                        <i class="bi bi-check-circle-fill text-success fs-4"></i>
-                                        <div>
-                                            <div class="fw-bold small text-primary">@L["Users.SelectedAdAccount"]</div>
-                                            <div class="font-monospace fw-bold fs-6">
-                                                @selectedAdUser.SamAccountName
-                                                <span class="badge bg-primary ms-1 small">AD Account</span>
-                                            </div>
-                                            <div class="small text-muted">
-                                                @selectedAdUser.DisplayName
-                                                @if (!string.IsNullOrEmpty(selectedAdUser.Email))
-                                                {
-                                                    <span class="text-secondary font-monospace ms-1">(@selectedAdUser.Email)</span>
-                                                }
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearSelectedAdUser">
-                                        <i class="bi bi-x-circle"></i>
-                                        <span>@L["Users.ChangeUserBtn"]</span>
-                                    </button>
                                 </div>
                             </div>
                         }
-                    }
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <label class="form-label fw-bold small mb-0">
-                                    Username <span class="text-danger">*</span>
-                                </label>
-                                <span class="text-muted" style="font-size: 0.72rem;">
-                                    @(newUser.AccountType == SftpAccountType.ActiveDirectory ? L["Users.AdSamHint"] : "a-z, 0-9, _, -")
-                                </span>
-                            </div>
-                            <input type="text" class="form-control form-control-sm font-monospace" @bind="newUser.Username" @bind:event="oninput" placeholder="@L["Users.UsernamePlaceholder"]" disabled="@(selectedAdUser != null)" />
-                        </div>
-                        <div class="col-md-6">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <label class="form-label fw-bold small mb-0">@L["Users.DisplayNameLabel"]</label>
-                                <span class="text-muted" style="font-size: 0.72rem;">@L["Settings.Optional"]</span>
-                            </div>
-                            <input type="text" class="form-control form-control-sm" @bind="newUser.DisplayName" placeholder="@L["Users.DisplayNamePlaceholder"]" />
-                        </div>
                     </div>
+                }
+            </div>
 
-                    @if (newUser.AccountType == SftpAccountType.LocalWindows)
-                    {
-                        <div class="row g-3 mb-4">
-                            <div class="col-md-6">
-                                <label class="form-label fw-bold small mb-1">Password <span class="text-danger">*</span></label>
-                                <div class="input-group input-group-sm">
-                                    <input type="@(showCreatePassword ? "text" : "password")" class="form-control" @bind="newUser.Password" @bind:event="oninput" placeholder="@L["Users.LocalPwdPlaceholder"]" />
-                                    <button class="btn btn-outline-secondary" type="button" title="@(showCreatePassword ? L["Common.HidePassword"] : L["Common.ShowPassword"])" @onclick="() => showCreatePassword = !showCreatePassword">
-                                        <i class="bi @(showCreatePassword ? "bi-eye-slash" : "bi-eye")"></i>
-                                    </button>
+            @if (selectedAdUser != null)
+            {
+                <div class="card border-primary-subtle bg-primary-subtle rounded-3 p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2.5">
+                            <i class="bi bi-check-circle-fill text-success-emphasis fs-4" aria-hidden="true"></i>
+                            <div>
+                                <div class="fw-bold small text-primary-emphasis">@L["Users.SelectedAdAccount"]</div>
+                                <div class="font-monospace fw-bold fs-6">
+                                    @selectedAdUser.SamAccountName
+                                    <span class="badge badge-micro bg-primary text-white ms-1">AD Account</span>
+                                </div>
+                                <div class="small text-secondary">
+                                    @selectedAdUser.DisplayName
+                                    @if (!string.IsNullOrEmpty(selectedAdUser.Email))
+                                    {
+                                        <span class="text-secondary font-monospace ms-1">(@selectedAdUser.Email)</span>
+                                    }
                                 </div>
                             </div>
-                            <div class="col-md-6">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label fw-bold small mb-0">Confirm Password <span class="text-danger">*</span></label>
-                                    @if (!string.IsNullOrEmpty(newUser.Password) || !string.IsNullOrEmpty(confirmPassword))
-                                    {
-                                        @if (IsCreatePasswordMatch)
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm bg-white" @onclick="ClearSelectedAdUser">
+                            <i class="bi bi-x-circle" aria-hidden="true"></i>
+                            <span>@L["Users.ChangeUserBtn"]</span>
+                        </button>
+                    </div>
+                </div>
+            }
+        }
+
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label for="create-user-username" class="form-label-std mb-0">
+                        Username <span class="text-danger">*</span>
+                    </label>
+                    <span class="text-muted badge-micro">
+                        @(newUser.AccountType == SftpAccountType.ActiveDirectory ? L["Users.AdSamHint"] : "a-z, 0-9, _, -")
+                    </span>
+                </div>
+                <input id="create-user-username" type="text" class="form-control form-control-sm font-monospace" @bind="newUser.Username" @bind:event="oninput" placeholder="@L["Users.UsernamePlaceholder"]" disabled="@(selectedAdUser != null)" />
+            </div>
+            <div class="col-md-6">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label for="create-user-displayname" class="form-label-std mb-0">@L["Users.DisplayNameLabel"]</label>
+                    <span class="text-muted badge-micro">@L["Settings.Optional"]</span>
+                </div>
+                <input id="create-user-displayname" type="text" class="form-control form-control-sm" @bind="newUser.DisplayName" placeholder="@L["Users.DisplayNamePlaceholder"]" />
+            </div>
+        </div>
+
+        @if (newUser.AccountType == SftpAccountType.LocalWindows)
+        {
+            <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                    <label for="create-user-password" class="form-label-std mb-1">Password <span class="text-danger">*</span></label>
+                    <div class="input-group input-group-sm">
+                        <input id="create-user-password" type="@(showCreatePassword ? "text" : "password")" class="form-control" @bind="newUser.Password" @bind:event="oninput" placeholder="@L["Users.LocalPwdPlaceholder"]" />
+                        <button class="btn btn-outline-secondary" type="button"
+                                aria-label="@(showCreatePassword ? L["Common.HidePassword"] : L["Common.ShowPassword"])"
+                                aria-pressed="@(showCreatePassword ? "true" : "false")"
+                                title="@(showCreatePassword ? L["Common.HidePassword"] : L["Common.ShowPassword"])"
+                                @onclick="() => showCreatePassword = !showCreatePassword">
+                            <i class="bi @(showCreatePassword ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label for="create-user-confirm-password" class="form-label-std mb-0">Confirm Password <span class="text-danger">*</span></label>
+                        @if (!string.IsNullOrEmpty(newUser.Password) || !string.IsNullOrEmpty(confirmPassword))
+                        {
+                            @if (IsCreatePasswordMatch)
+                            {
+                                <span class="text-success-emphasis small fw-bold d-inline-flex align-items-center gap-1">
+                                    <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                                    <span>@L["Settings.PwdMatch"]</span>
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-danger-emphasis small fw-bold d-inline-flex align-items-center gap-1">
+                                    <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
+                                    <span>@L["Settings.PwdMismatch"]</span>
+                                </span>
+                            }
+                        }
+                    </div>
+                    <input id="create-user-confirm-password" type="@(showCreatePassword ? "text" : "password")" class="form-control form-control-sm" @bind="confirmPassword" @bind:event="oninput" placeholder="@L["Users.RetypePwdPlaceholder"]" />
+                </div>
+            </div>
+        }
+
+        <!-- Step 2: Group Assignment & Folder Access -->
+        <div class="form-step-header">
+            <div class="form-step-title">
+                <span class="form-step-badge">2</span>
+                <span>@L["Users.Step2Title"]</span>
+            </div>
+            <span class="badge badge-micro bg-primary text-white tabular-nums">
+                <i class="bi bi-collection-fill" aria-hidden="true"></i> @L.Get("Users.SelectedGroupsCount", newUser.GroupIds.Count)
+            </span>
+        </div>
+
+        <div class="mb-3">
+            <span class="form-label-std mb-1.5 d-block">@L["Users.AssignGroupsLabel"]</span>
+
+            <div class="selected-items-box mb-2.5">
+                <div class="d-flex justify-content-between align-items-center mb-1.5">
+                    <span class="small fw-bold text-primary-emphasis d-flex align-items-center gap-1.5 tabular-nums">
+                        <i class="bi bi-check2-square" aria-hidden="true"></i>
+                        <span>@L.Get("Users.SelectedGroupsBox", newUser.GroupIds.Count)</span>
+                    </span>
+                    @if (newUser.GroupIds.Count > 0)
+                    {
+                        <button type="button" class="btn btn-link btn-sm text-danger-emphasis text-decoration-none p-0 small"
+                                @onclick="() => newUser.GroupIds.Clear()">
+                            <i class="bi bi-x-circle" aria-hidden="true"></i> @L["Groups.ClearAll"]
+                        </button>
+                    }
+                </div>
+                @if (newUser.GroupIds.Count == 0)
+                {
+                    <div class="text-secondary small py-1">
+                        @L["Users.NoGroupsSelected"]
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex flex-wrap gap-1.5">
+                        @foreach (var gid in newUser.GroupIds.ToList())
+                        {
+                            var grpObj = availableGroups.FirstOrDefault(g => g.Id == gid);
+                            if (grpObj != null)
+                            {
+                                <span class="selected-item-pill">
+                                    <i class="bi bi-folder-symlink" aria-hidden="true"></i>
+                                    <span>@grpObj.Name</span>
+                                    <span class="opacity-75 font-monospace badge-micro">(@grpObj.RootPath)</span>
+                                    <button type="button" class="selected-item-remove"
+                                            title="@L["Users.RemoveGroupTooltip"]"
+                                            aria-label="@($"{L["Users.RemoveGroupTooltip"]} {grpObj.Name}")"
+                                            @onclick="() => newUser.GroupIds.Remove(gid)">
+                                        <i class="bi bi-x" aria-hidden="true"></i>
+                                    </button>
+                                </span>
+                            }
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="searchable-dropdown-panel">
+                <div class="p-2 bg-light border-bottom d-flex flex-wrap align-items-center gap-2">
+                    <div class="input-group input-group-sm flex-grow-1">
+                        <span class="input-group-text bg-white text-muted" aria-hidden="true"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" aria-label="@L["Users.GroupSearchPlaceholder"]" placeholder="@L["Users.GroupSearchPlaceholder"]"
+                               @bind="groupSearchTerm" @bind:event="oninput"
+                               @onfocus="() => isGroupDropdownOpen = true" />
+                        @if (!string.IsNullOrEmpty(groupSearchTerm))
+                        {
+                            <button class="btn btn-outline-secondary" type="button" aria-label="@L["Common.ClearFilters"]" @onclick='() => groupSearchTerm = ""'>
+                                <i class="bi bi-x-lg" aria-hidden="true"></i>
+                            </button>
+                        }
+                    </div>
+                    <div class="d-flex align-items-center gap-1.5">
+                        @if (FilteredGroupCandidates.Any())
+                        {
+                            <button type="button" class="btn btn-outline-primary btn-sm py-0.5 px-2"
+                                    @onclick="() => SelectAllFilteredGroups(newUser.GroupIds)">
+                                <i class="bi bi-check-all" aria-hidden="true"></i> @L["Users.SelectAllFilteredGroups"]
+                            </button>
+                        }
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2 tabular-nums"
+                                @onclick="() => isGroupDropdownOpen = !isGroupDropdownOpen">
+                            <i class="bi @(isGroupDropdownOpen ? "bi-chevron-up" : "bi-chevron-down")" aria-hidden="true"></i>
+                            <span>@(isGroupDropdownOpen ? L["Groups.CollapseList"] : L.Get("Users.ExpandGroupsCount", FilteredGroupCandidates.Count()))</span>
+                        </button>
+                    </div>
+                </div>
+
+                @if (isGroupDropdownOpen)
+                {
+                    <div class="searchable-dropdown-list">
+                        @if (availableGroups.Count == 0)
+                        {
+                            <div class="text-muted small text-center py-3">@L["Users.NoGroupsInSystem"]</div>
+                        }
+                        else if (!FilteredGroupCandidates.Any())
+                        {
+                            <div class="text-muted small text-center py-3">@L.Get("Users.NoGroupMatches", groupSearchTerm)</div>
+                        }
+                        else
+                        {
+                            @foreach (var g in FilteredGroupCandidates)
+                            {
+                                bool isSelected = newUser.GroupIds.Contains(g.Id);
+                                <button type="button"
+                                        class="searchable-dropdown-item @(isSelected ? "selected" : "")"
+                                        @onclick="() => ToggleGroupByClick(newUser.GroupIds, g.Id)">
+                                    <div class="d-flex align-items-center gap-2.5">
+                                        <i class="bi @(isSelected ? "bi-check-square-fill text-primary" : "bi-square text-muted") fs-6" aria-hidden="true"></i>
+                                        <div class="text-start">
+                                            <span class="fw-bold small @(isSelected ? "text-primary-emphasis" : "text-dark")">@g.Name</span>
+                                            <span class="text-muted font-monospace small ms-1.5">(@g.RootPath)</span>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="badge badge-micro @(g.PermissionType == SftpPermissionType.ReadWrite ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle")">
+                                            @(g.PermissionType == SftpPermissionType.ReadWrite ? "Read/Write" : "Read-Only")
+                                        </span>
+                                        @if (isSelected)
                                         {
-                                            <span class="text-success small fw-bold d-inline-flex align-items-center gap-1" style="font-size: 0.75rem;">
-                                                <i class="bi bi-check-circle-fill"></i>
-                                                <span>@L["Settings.PwdMatch"]</span>
+                                            <span class="badge badge-micro bg-primary text-white">
+                                                <i class="bi bi-check-lg" aria-hidden="true"></i> @L["Groups.SelectedBadge"]
                                             </span>
                                         }
                                         else
                                         {
-                                            <span class="text-danger small fw-bold d-inline-flex align-items-center gap-1" style="font-size: 0.75rem;">
-                                                <i class="bi bi-x-circle-fill"></i>
-                                                <span>@L["Settings.PwdMismatch"]</span>
-                                            </span>
+                                            <span class="text-muted badge-micro">@L["Users.ClickToSelect"]</span>
                                         }
-                                    }
-                                </div>
-                                <input type="@(showCreatePassword ? "text" : "password")" class="form-control form-control-sm" @bind="confirmPassword" @bind:event="oninput" placeholder="@L["Users.RetypePwdPlaceholder"]" />
-                            </div>
-                        </div>
-                    }
-
-                    <!-- Step 2: Group Assignment & Folder Access -->
-                    <div class="form-step-header">
-                        <div class="form-step-title">
-                            <span class="form-step-badge">2</span>
-                            <span>@L["Users.Step2Title"]</span>
-                        </div>
-                        <span class="badge bg-primary text-white" style="font-size: 0.72rem;">
-                            <i class="bi bi-collection-fill"></i> @L.Get("Users.SelectedGroupsCount", newUser.GroupIds.Count)
-                        </span>
+                                    </div>
+                                </button>
+                            }
+                        }
                     </div>
+                }
+            </div>
+        </div>
 
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small mb-1.5">@L["Users.AssignGroupsLabel"]</label>
-
-                        <!-- Blue Highlighted Selected Groups Box -->
-                        <div class="selected-items-box mb-2.5">
-                            <div class="d-flex justify-content-between align-items-center mb-1.5">
-                                <span class="small fw-bold text-primary d-flex align-items-center gap-1.5">
-                                    <i class="bi bi-check2-square"></i>
-                                    <span>@L.Get("Users.SelectedGroupsBox", newUser.GroupIds.Count)</span>
-                                </span>
-                                @if (newUser.GroupIds.Count > 0)
-                                {
-                                    <button type="button" class="btn btn-link btn-sm text-danger text-decoration-none p-0 small"
-                                            @onclick="() => newUser.GroupIds.Clear()">
-                                        <i class="bi bi-x-circle"></i> @L["Groups.ClearAll"]
-                                    </button>
-                                }
-                            </div>
-                            @if (newUser.GroupIds.Count == 0)
-                            {
-                                <div class="text-muted small py-1">
-                                    @L["Users.NoGroupsSelected"]
-                                </div>
-                            }
-                            else
-                            {
-                                <div class="d-flex flex-wrap gap-1.5">
-                                    @foreach (var gid in newUser.GroupIds.ToList())
-                                    {
-                                        var grpObj = availableGroups.FirstOrDefault(g => g.Id == gid);
-                                        if (grpObj != null)
-                                        {
-                                            <span class="selected-item-pill">
-                                                <i class="bi bi-folder-symlink text-primary"></i>
-                                                <span>@grpObj.Name</span>
-                                                <span class="text-muted font-monospace" style="font-size: 0.7rem;">(@grpObj.RootPath)</span>
-                                                <button type="button" class="selected-item-remove" title="@L["Users.RemoveGroupTooltip"]"
-                                                        @onclick="() => newUser.GroupIds.Remove(gid)">
-                                                    <i class="bi bi-x"></i>
-                                                </button>
-                                            </span>
-                                        }
-                                    }
-                                </div>
-                            }
-                        </div>
-
-                        <!-- Searchable Vertical Dropdown List (1-Column) -->
-                        <div class="searchable-dropdown-panel">
-                            <div class="p-2 bg-light border-bottom d-flex flex-wrap align-items-center gap-2">
-                                <div class="input-group input-group-sm flex-grow-1">
-                                    <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
-                                    <input type="text" class="form-control" placeholder="@L["Users.GroupSearchPlaceholder"]"
-                                           @bind="groupSearchTerm" @bind:event="oninput"
-                                           @onfocus="() => isGroupDropdownOpen = true" />
-                                    @if (!string.IsNullOrEmpty(groupSearchTerm))
-                                    {
-                                        <button class="btn btn-outline-secondary" type="button" @onclick='() => groupSearchTerm = ""'>
-                                            <i class="bi bi-x-lg"></i>
-                                        </button>
-                                    }
-                                </div>
-                                <div class="d-flex align-items-center gap-1.5">
-                                    @if (FilteredGroupCandidates.Any())
-                                    {
-                                        <button type="button" class="btn btn-outline-primary btn-sm py-0.5 px-2"
-                                                @onclick="() => SelectAllFilteredGroups(newUser.GroupIds)">
-                                            <i class="bi bi-check-all"></i> @L["Users.SelectAllFilteredGroups"]
-                                        </button>
-                                    }
-                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2"
-                                            @onclick="() => isGroupDropdownOpen = !isGroupDropdownOpen">
-                                        <i class="bi @(isGroupDropdownOpen ? "bi-chevron-up" : "bi-chevron-down")"></i>
-                                        <span>@(isGroupDropdownOpen ? L["Groups.CollapseList"] : L.Get("Users.ExpandGroupsCount", FilteredGroupCandidates.Count()))</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            @if (isGroupDropdownOpen)
-                            {
-                                <div class="searchable-dropdown-list">
-                                    @if (availableGroups.Count == 0)
-                                    {
-                                        <div class="text-muted small text-center py-3">@L["Users.NoGroupsInSystem"]</div>
-                                    }
-                                    else if (!FilteredGroupCandidates.Any())
-                                    {
-                                        <div class="text-muted small text-center py-3">@L.Get("Users.NoGroupMatches", groupSearchTerm)</div>
-                                    }
-                                    else
-                                    {
-                                        @foreach (var g in FilteredGroupCandidates)
-                                        {
-                                            bool isSelected = newUser.GroupIds.Contains(g.Id);
-                                            <button type="button"
-                                                    class="searchable-dropdown-item @(isSelected ? "selected" : "")"
-                                                    @onclick="() => ToggleGroupByClick(newUser.GroupIds, g.Id)">
-                                                <div class="d-flex align-items-center gap-2.5">
-                                                    <i class="bi @(isSelected ? "bi-check-square-fill text-primary" : "bi-square text-muted") fs-6"></i>
-                                                    <div class="text-start">
-                                                        <span class="fw-bold small @(isSelected ? "text-primary" : "text-dark")">@g.Name</span>
-                                                        <span class="text-muted font-monospace small ms-1.5">(@g.RootPath)</span>
-                                                    </div>
-                                                </div>
-                                                <div class="d-flex align-items-center gap-2">
-                                                    <span class="badge @(g.PermissionType == SftpPermissionType.ReadWrite ? "bg-success-subtle text-success border border-success-subtle" : "bg-secondary-subtle text-secondary border border-secondary-subtle")" style="font-size: 0.68rem;">
-                                                        @(g.PermissionType == SftpPermissionType.ReadWrite ? "Read/Write" : "Read-Only")
-                                                    </span>
-                                                    @if (isSelected)
-                                                    {
-                                                        <span class="badge bg-primary text-white" style="font-size: 0.7rem;">
-                                                            <i class="bi bi-check-lg"></i> @L["Groups.SelectedBadge"]
-                                                        </span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="text-muted small" style="font-size: 0.72rem;">@L["Users.ClickToSelect"]</span>
-                                                    }
-                                                </div>
-                                            </button>
-                                        }
-                                    }
-                                </div>
-                            }
-                        </div>
-                    </div>
-
-                    <!-- Progressive Disclosure: Custom Root Path Override -->
-                    <div class="card rounded-3 p-3 mb-3 @(useCustomRootCreate ? "border-primary border-2 bg-primary-subtle bg-opacity-10" : "border bg-light")">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <div class="fw-bold small text-dark d-flex align-items-center gap-1.5">
-                                    <i class="bi @(useCustomRootCreate ? "bi-check-circle-fill text-primary" : "bi-folder-symlink text-primary")"></i>
-                                    <span>@L["Users.CustomRootTitle"]</span>
-                                    @if (useCustomRootCreate)
-                                    {
-                                        <span class="badge bg-primary text-white ms-1" style="font-size: 0.68rem;">@L["Users.EnabledBadge"]</span>
-                                    }
-                                </div>
-                                <div class="text-muted mt-0.5" style="font-size: 0.76rem;">
-                                    @L["Users.CustomRootDesc"] (<code>@($"{SshManager.SftpRoot}\\{{username}}")</code>)
-                                </div>
-                            </div>
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox" id="chkCustomRootCreate" @bind="useCustomRootCreate" @bind:after="OnToggleCustomRootCreate" />
-                            </div>
-                        </div>
-
+        <!-- Progressive Disclosure: Custom Root Path Override -->
+        <div class="card rounded-3 p-3 mb-3 @(useCustomRootCreate ? "border-primary bg-primary-subtle bg-opacity-10" : "border bg-light")">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="fw-bold small text-dark d-flex align-items-center gap-1.5">
+                        <i class="bi @(useCustomRootCreate ? "bi-check-circle-fill text-primary" : "bi-folder-symlink text-primary")" aria-hidden="true"></i>
+                        <span>@L["Users.CustomRootTitle"]</span>
                         @if (useCustomRootCreate)
                         {
-                            <div class="row g-2 mt-2 pt-2 border-top">
-                                <div class="col-12">
-                                    <label class="form-label small fw-bold mb-1">Custom Root Path</label>
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" class="form-control font-monospace" placeholder="@L["Users.CustomRootPlaceholder"]" @bind="newUser.CustomRootPath" @bind:event="oninput" />
-                                        <button class="btn btn-outline-secondary" type="button" @onclick="OpenFolderBrowserForCreate">
-                                            <i class="bi bi-folder2-open"></i>
-                                            <span>@L["Groups.BrowseFolderBtn"]</span>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-bold mb-1">Access Mode</label>
-                                    <select class="form-select form-select-sm" @bind="newUser.AccessMode">
-                                        <option value="@SftpAccessMode.VirtualFolder">@L["Users.ModeVirtualOption"]</option>
-                                        <option value="@SftpAccessMode.DirectChroot">@L["Users.ModeChrootOption"]</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-bold mb-1">@L["Groups.ColPermission"] (Permission)</label>
-                                    <select class="form-select form-select-sm" @bind="newUser.CustomPermissionType">
-                                        <option value="@SftpPermissionType.ReadWrite">@L["Users.PermRwOption"]</option>
-                                        <option value="@SftpPermissionType.ReadOnly">@L["Users.PermRoOption"]</option>
-                                    </select>
-                                </div>
-                            </div>
+                            <span class="badge badge-micro bg-primary text-white ms-1">@L["Users.EnabledBadge"]</span>
                         }
                     </div>
-
-                    <!-- Live Effective Path Preview -->
-                    <div class="effective-preview-box mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div class="small">
-                            <div class="fw-bold d-flex align-items-center gap-1.5">
-                                <i class="bi bi-folder-check"></i>
-                                <span>@L["Users.EffectivePreviewTitle"]</span>
-                            </div>
-                            <div class="font-monospace fw-bold mt-0.5">
-                                @GetCreateEffectivePathPreview()
-                            </div>
-                        </div>
-                        <span class="badge bg-white text-primary border border-primary-subtle">
-                            @(newUser.GroupIds.Count > 0 ? L.Get("Users.LinkedGroupsBadge", newUser.GroupIds.Count) : L["Users.PersonalFolderBadge"])
-                        </span>
-                    </div>
-
-                    <!-- Step 3: Optional Key & Notes -->
-                    <div class="form-step-header">
-                        <div class="form-step-title">
-                            <span class="form-step-badge">3</span>
-                            <span>@L["Users.Step3Title"]</span>
-                        </div>
-                        <span class="text-muted" style="font-size: 0.72rem;">@L["Users.OptionalLater"]</span>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small mb-1">@L["Users.SshKeyLabel"]</label>
-                        <textarea class="form-control form-control-sm font-monospace" rows="2" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... / ---- BEGIN SSH2 PUBLIC KEY ----" @bind="newUser.SshPublicKey"></textarea>
-                    </div>
-
-                    <div class="mb-0">
-                        <label class="form-label fw-bold small mb-1">@L["Users.NotesLabel"]</label>
-                        <input type="text" class="form-control form-control-sm" @bind="newUser.Notes" placeholder="@L["Users.NotesPlaceholder"]" />
+                    <div class="text-muted mt-0.5 small">
+                        @L["Users.CustomRootDesc"] (<code>@($"{SshManager.SftpRoot}\\{{username}}")</code>)
                     </div>
                 </div>
-                <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
-                    <div class="small">
-                        @if (IsCreateUserFormValid)
-                        {
-                            <span class="text-success fw-semibold d-inline-flex align-items-center gap-1">
-                                <i class="bi bi-check-circle-fill"></i>
-                                <span>@L["Users.CreateReady"]</span>
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="text-warning-emphasis d-inline-flex align-items-center gap-1">
-                                <i class="bi bi-info-circle-fill"></i>
-                                <span>@L["Users.CreateMissing"]</span>
-                            </span>
-                        }
-                    </div>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isCreateModalOpen = false">@L["Common.Cancel"]</button>
-                        <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitCreateUser" disabled="@(isSubmitting || !IsCreateUserFormValid)">
-                            @if (isSubmitting)
-                            {
-                                <span class="spinner-border spinner-border-sm"></span>
-                                <span>@L["Groups.Creating"]</span>
-                            }
-                            else
-                            {
-                                <i class="bi bi-check-lg"></i>
-                                <span>@(IsCreateUserFormValid ? L.Get("Users.CreateSubmitBtn", newUser.Username.Trim()) : L["WebAdmins.FillComplete"])</span>
-                            }
-                        </button>
-                    </div>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="chkCustomRootCreate" aria-label="@L["Users.CustomRootTitle"]" @bind="useCustomRootCreate" @bind:after="OnToggleCustomRootCreate" />
                 </div>
             </div>
+
+            @if (useCustomRootCreate)
+            {
+                <div class="row g-2 mt-2 pt-2 border-top">
+                    <div class="col-12">
+                        <label for="create-custom-root-path" class="form-label-std mb-1">Custom Root Path</label>
+                        <div class="input-group input-group-sm">
+                            <input id="create-custom-root-path" type="text" class="form-control font-monospace" placeholder="@L["Users.CustomRootPlaceholder"]" @bind="newUser.CustomRootPath" @bind:event="oninput" />
+                            <button class="btn btn-outline-secondary" type="button" @onclick="OpenFolderBrowserForCreate">
+                                <i class="bi bi-folder2-open" aria-hidden="true"></i>
+                                <span>@L["Groups.BrowseFolderBtn"]</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="create-access-mode" class="form-label-std mb-1">Access Mode</label>
+                        <select id="create-access-mode" class="form-select form-select-sm" @bind="newUser.AccessMode">
+                            <option value="@SftpAccessMode.VirtualFolder">@L["Users.ModeVirtualOption"]</option>
+                            <option value="@SftpAccessMode.DirectChroot">@L["Users.ModeChrootOption"]</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="create-perm-type" class="form-label-std mb-1">@L["Groups.ColPermission"] (Permission)</label>
+                        <select id="create-perm-type" class="form-select form-select-sm" @bind="newUser.CustomPermissionType">
+                            <option value="@SftpPermissionType.ReadWrite">@L["Users.PermRwOption"]</option>
+                            <option value="@SftpPermissionType.ReadOnly">@L["Users.PermRoOption"]</option>
+                        </select>
+                    </div>
+                </div>
+            }
         </div>
-    </div>
-}
+
+        <!-- Live Effective Path Preview -->
+        <div class="effective-preview-box mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="small">
+                <div class="fw-bold d-flex align-items-center gap-1.5">
+                    <i class="bi bi-folder-check" aria-hidden="true"></i>
+                    <span>@L["Users.EffectivePreviewTitle"]</span>
+                </div>
+                <div class="font-monospace fw-bold mt-0.5 text-break">
+                    @GetCreateEffectivePathPreview()
+                </div>
+            </div>
+            <span class="badge bg-white text-primary-emphasis border border-primary-subtle">
+                @(newUser.GroupIds.Count > 0 ? L.Get("Users.LinkedGroupsBadge", newUser.GroupIds.Count) : L["Users.PersonalFolderBadge"])
+            </span>
+        </div>
+
+        <!-- Step 3: Optional Key & Notes -->
+        <div class="form-step-header">
+            <div class="form-step-title">
+                <span class="form-step-badge">3</span>
+                <span>@L["Users.Step3Title"]</span>
+            </div>
+            <span class="text-muted badge-micro">@L["Users.OptionalLater"]</span>
+        </div>
+
+        <div class="mb-3">
+            <label for="create-user-sshkey" class="form-label-std mb-1">@L["Users.SshKeyLabel"]</label>
+            <textarea id="create-user-sshkey" class="form-control form-control-sm font-monospace" rows="2" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... / ---- BEGIN SSH2 PUBLIC KEY ----" @bind="newUser.SshPublicKey"></textarea>
+        </div>
+
+        <div class="mb-0">
+            <label for="create-user-notes" class="form-label-std mb-1">@L["Users.NotesLabel"]</label>
+            <input id="create-user-notes" type="text" class="form-control form-control-sm" @bind="newUser.Notes" placeholder="@L["Users.NotesPlaceholder"]" />
+        </div>
+    </ChildContent>
+    <FooterContent>
+        <div class="d-flex justify-content-between align-items-center w-100">
+            <div class="small">
+                @if (IsCreateUserFormValid)
+                {
+                    <span class="text-success-emphasis fw-semibold d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                        <span>@L["Users.CreateReady"]</span>
+                    </span>
+                }
+                else
+                {
+                    <span class="text-warning-emphasis d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
+                        <span>@L["Users.CreateMissing"]</span>
+                    </span>
+                }
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isCreateModalOpen = false">@L["Common.Cancel"]</button>
+                <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitCreateUser" disabled="@(isSubmitting || !IsCreateUserFormValid)">
+                    @if (isSubmitting)
+                    {
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                        <span>@L["Groups.Creating"]</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check-lg" aria-hidden="true"></i>
+                        <span>@(IsCreateUserFormValid ? L.Get("Users.CreateSubmitBtn", newUser.Username.Trim()) : L["WebAdmins.FillComplete"])</span>
+                    }
+                </button>
+            </div>
+        </div>
+    </FooterContent>
+</UiModal>
 
 <!-- Modal: Edit User -->
-@if (isEditModalOpen && editUserRequest != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-pencil-square text-primary"></i>
-                        <span>@L.Get("Users.EditModalTitle", editUserRequest.Username)</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => isEditModalOpen = false"></button>
+<UiModal IsOpen="@(isEditModalOpen && editUserRequest != null)"
+         Title="@(editUserRequest != null ? L.Get("Users.EditModalTitle", editUserRequest.Username) : "")"
+         IconClass="bi-pencil-square"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-lg"
+         OnClose="() => isEditModalOpen = false">
+    <ChildContent>
+        @if (editUserRequest != null)
+        {
+            @if (!string.IsNullOrEmpty(modalErrorMessage))
+            {
+                <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                    <div>@modalErrorMessage</div>
                 </div>
-                <div class="modal-body p-4">
-                    @if (!string.IsNullOrEmpty(modalErrorMessage))
-                    {
-                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3">
-                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                            <div>@modalErrorMessage</div>
-                        </div>
-                    }
+            }
 
-                    <!-- Step 1: Identity -->
-                    <div class="form-step-header">
-                        <div class="form-step-title">
-                            <span class="form-step-badge">1</span>
-                            <span>@L["Users.EditStep1Title"]</span>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-4">
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold small mb-1">Username</label>
-                            <input type="text" class="form-control form-control-sm font-monospace" value="@editUserRequest.Username" disabled />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold small mb-1">@L["Users.DisplayNameLabel"]</label>
-                            <input type="text" class="form-control form-control-sm" placeholder="@L["Users.DisplayNamePlaceholder"]" @bind="editUserRequest.DisplayName" />
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label fw-bold small mb-1">@L["Users.NotesLabel"]</label>
-                            <input type="text" class="form-control form-control-sm" placeholder="@L["Users.EditNotesPlaceholder"]" @bind="editUserRequest.Notes" />
-                        </div>
-                    </div>
-
-                    <!-- Step 2: Groups & Folder Access -->
-                    <div class="form-step-header">
-                        <div class="form-step-title">
-                            <span class="form-step-badge">2</span>
-                            <span>@L["Users.Step2Title"]</span>
-                        </div>
-                        <span class="badge bg-primary text-white" style="font-size: 0.72rem;">
-                            <i class="bi bi-collection-fill"></i> @L.Get("Users.SelectedGroupsCount", editUserRequest.GroupIds.Count)
-                        </span>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small mb-1.5">@L["Users.AssignGroupsEditLabel"]</label>
-
-                        <!-- Blue Highlighted Selected Groups Box -->
-                        <div class="selected-items-box mb-2.5">
-                            <div class="d-flex justify-content-between align-items-center mb-1.5">
-                                <span class="small fw-bold text-primary d-flex align-items-center gap-1.5">
-                                    <i class="bi bi-check2-square"></i>
-                                    <span>@L.Get("Users.SelectedGroupsBox", editUserRequest.GroupIds.Count)</span>
-                                </span>
-                                @if (editUserRequest.GroupIds.Count > 0)
-                                {
-                                    <button type="button" class="btn btn-link btn-sm text-danger text-decoration-none p-0 small"
-                                            @onclick="() => editUserRequest.GroupIds.Clear()">
-                                        <i class="bi bi-x-circle"></i> @L["Groups.ClearAll"]
-                                    </button>
-                                }
-                            </div>
-                            @if (editUserRequest.GroupIds.Count == 0)
-                            {
-                                <div class="text-muted small py-1">
-                                    @L["Users.NoGroupsSelected"]
-                                </div>
-                            }
-                            else
-                            {
-                                <div class="d-flex flex-wrap gap-1.5">
-                                    @foreach (var gid in editUserRequest.GroupIds.ToList())
-                                    {
-                                        var grpObj = availableGroups.FirstOrDefault(g => g.Id == gid);
-                                        if (grpObj != null)
-                                        {
-                                            <span class="selected-item-pill">
-                                                <i class="bi bi-folder-symlink text-primary"></i>
-                                                <span>@grpObj.Name</span>
-                                                <span class="text-muted font-monospace" style="font-size: 0.7rem;">(@grpObj.RootPath)</span>
-                                                <button type="button" class="selected-item-remove" title="@L["Users.RemoveGroupTooltip"]"
-                                                        @onclick="() => editUserRequest.GroupIds.Remove(gid)">
-                                                    <i class="bi bi-x"></i>
-                                                </button>
-                                            </span>
-                                        }
-                                    }
-                                </div>
-                            }
-                        </div>
-
-                        <!-- Searchable Vertical Dropdown List (1-Column) -->
-                        <div class="searchable-dropdown-panel">
-                            <div class="p-2 bg-light border-bottom d-flex flex-wrap align-items-center gap-2">
-                                <div class="input-group input-group-sm flex-grow-1">
-                                    <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
-                                    <input type="text" class="form-control" placeholder="@L["Users.GroupSearchPlaceholder"]"
-                                           @bind="groupSearchTerm" @bind:event="oninput"
-                                           @onfocus="() => isGroupDropdownOpen = true" />
-                                    @if (!string.IsNullOrEmpty(groupSearchTerm))
-                                    {
-                                        <button class="btn btn-outline-secondary" type="button" @onclick='() => groupSearchTerm = ""'>
-                                            <i class="bi bi-x-lg"></i>
-                                        </button>
-                                    }
-                                </div>
-                                <div class="d-flex align-items-center gap-1.5">
-                                    @if (FilteredGroupCandidates.Any())
-                                    {
-                                        <button type="button" class="btn btn-outline-primary btn-sm py-0.5 px-2"
-                                                @onclick="() => SelectAllFilteredGroups(editUserRequest.GroupIds)">
-                                            <i class="bi bi-check-all"></i> @L["Users.SelectAllFilteredGroups"]
-                                        </button>
-                                    }
-                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2"
-                                            @onclick="() => isGroupDropdownOpen = !isGroupDropdownOpen">
-                                        <i class="bi @(isGroupDropdownOpen ? "bi-chevron-up" : "bi-chevron-down")"></i>
-                                        <span>@(isGroupDropdownOpen ? L["Groups.CollapseList"] : L.Get("Users.ExpandGroupsCount", FilteredGroupCandidates.Count()))</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            @if (isGroupDropdownOpen)
-                            {
-                                <div class="searchable-dropdown-list">
-                                    @if (availableGroups.Count == 0)
-                                    {
-                                        <div class="text-muted small text-center py-3">@L["Users.NoGroupsInSystem"]</div>
-                                    }
-                                    else if (!FilteredGroupCandidates.Any())
-                                    {
-                                        <div class="text-muted small text-center py-3">@L.Get("Users.NoGroupMatches", groupSearchTerm)</div>
-                                    }
-                                    else
-                                    {
-                                        @foreach (var g in FilteredGroupCandidates)
-                                        {
-                                            bool isSelected = editUserRequest.GroupIds.Contains(g.Id);
-                                            <button type="button"
-                                                    class="searchable-dropdown-item @(isSelected ? "selected" : "")"
-                                                    @onclick="() => ToggleGroupByClick(editUserRequest.GroupIds, g.Id)">
-                                                <div class="d-flex align-items-center gap-2.5">
-                                                    <i class="bi @(isSelected ? "bi-check-square-fill text-primary" : "bi-square text-muted") fs-6"></i>
-                                                    <div class="text-start">
-                                                        <span class="fw-bold small @(isSelected ? "text-primary" : "text-dark")">@g.Name</span>
-                                                        <span class="text-muted font-monospace small ms-1.5">(@g.RootPath)</span>
-                                                    </div>
-                                                </div>
-                                                <div class="d-flex align-items-center gap-2">
-                                                    <span class="badge @(g.PermissionType == SftpPermissionType.ReadWrite ? "bg-success-subtle text-success border border-success-subtle" : "bg-secondary-subtle text-secondary border border-secondary-subtle")" style="font-size: 0.68rem;">
-                                                        @(g.PermissionType == SftpPermissionType.ReadWrite ? "Read/Write" : "Read-Only")
-                                                    </span>
-                                                    @if (isSelected)
-                                                    {
-                                                        <span class="badge bg-primary text-white" style="font-size: 0.7rem;">
-                                                            <i class="bi bi-check-lg"></i> @L["Groups.SelectedBadge"]
-                                                        </span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="text-muted small" style="font-size: 0.72rem;">@L["Users.ClickToSelect"]</span>
-                                                    }
-                                                </div>
-                                            </button>
-                                        }
-                                    }
-                                </div>
-                            }
-                        </div>
-                    </div>
-
-                    <!-- Custom Root Path Override -->
-                    <div class="card rounded-3 p-3 mb-3 @(useCustomRootEdit ? "border-primary border-2 bg-primary-subtle bg-opacity-10" : "border bg-light")">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <div class="fw-bold small text-dark d-flex align-items-center gap-1.5">
-                                    <i class="bi @(useCustomRootEdit ? "bi-check-circle-fill text-primary" : "bi-folder-symlink text-primary")"></i>
-                                    <span>@L["Users.CustomRootTitle"]</span>
-                                    @if (useCustomRootEdit)
-                                    {
-                                        <span class="badge bg-primary text-white ms-1" style="font-size: 0.68rem;">@L["Users.EnabledBadge"]</span>
-                                    }
-                                </div>
-                                <div class="text-muted mt-0.5" style="font-size: 0.76rem;">
-                                    @L["Users.CustomRootDesc"] (<code>@($"{SshManager.SftpRoot}\\{editUserRequest.Username}")</code>)
-                                </div>
-                            </div>
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox" id="chkCustomRootEdit" @bind="useCustomRootEdit" @bind:after="OnToggleCustomRootEdit" />
-                            </div>
-                        </div>
-
-                        @if (useCustomRootEdit)
-                        {
-                            <div class="row g-2 mt-2 pt-2 border-top">
-                                <div class="col-12">
-                                    <label class="form-label small fw-bold mb-1">Custom Root Path</label>
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" class="form-control font-monospace" placeholder="@L["Users.CustomRootPlaceholder"]" @bind="editUserRequest.CustomRootPath" @bind:event="oninput" />
-                                        <button class="btn btn-outline-secondary" type="button" @onclick="OpenFolderBrowserForEdit">
-                                            <i class="bi bi-folder2-open"></i>
-                                            <span>@L["Groups.BrowseFolderBtn"]</span>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-bold mb-1">Access Mode</label>
-                                    <select class="form-select form-select-sm" @bind="editUserRequest.AccessMode">
-                                        <option value="@SftpAccessMode.VirtualFolder">@L["Users.ModeVirtualOption"]</option>
-                                        <option value="@SftpAccessMode.DirectChroot">@L["Users.ModeChrootOption"]</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-bold mb-1">@L["Groups.ColPermission"] (Permission)</label>
-                                    <select class="form-select form-select-sm" @bind="editUserRequest.CustomPermissionType">
-                                        <option value="@SftpPermissionType.ReadWrite">@L["Users.PermRwOption"]</option>
-                                        <option value="@SftpPermissionType.ReadOnly">@L["Users.PermRoOption"]</option>
-                                    </select>
-                                </div>
-                            </div>
-                        }
-                    </div>
-
-                    <!-- Live Effective Path Preview -->
-                    <div class="effective-preview-box d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div class="small">
-                            <div class="fw-bold d-flex align-items-center gap-1.5">
-                                <i class="bi bi-folder-check"></i>
-                                <span>@L["Users.EffectivePreviewTitle"]</span>
-                            </div>
-                            <div class="font-monospace fw-bold mt-0.5">
-                                @GetEditEffectivePathPreview()
-                            </div>
-                        </div>
-                        <span class="badge bg-white text-primary border border-primary-subtle">
-                            @(editUserRequest.GroupIds.Count > 0 ? L.Get("Users.LinkedGroupsBadge", editUserRequest.GroupIds.Count) : L["Users.PersonalFolderBadge"])
-                        </span>
-                    </div>
-                </div>
-                <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
-                    <span class="small text-muted">@L["Users.EditImmediateNote"]</span>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isEditModalOpen = false">@L["Common.Cancel"]</button>
-                        <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitEditUser" disabled="@isSubmitting">
-                            @if (isSubmitting)
-                            {
-                                <span class="spinner-border spinner-border-sm"></span>
-                                <span>@L["Common.Saving"]</span>
-                            }
-                            else
-                            {
-                                <i class="bi bi-check-lg"></i>
-                                <span>@L["Groups.SaveChangesBtn"]</span>
-                            }
-                        </button>
-                    </div>
+            <!-- Step 1: Identity -->
+            <div class="form-step-header">
+                <div class="form-step-title">
+                    <span class="form-step-badge">1</span>
+                    <span>@L["Users.EditStep1Title"]</span>
                 </div>
             </div>
-        </div>
-    </div>
-}
 
-<!-- Modal: SSH Keys Manager -->
-@if (isKeyModalOpen && selectedUser != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-lg modal-dialog-centered">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-key-fill text-primary"></i>
-                        <span>@L.Get("Users.KeysModalTitle", selectedUser.Username)</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="CloseKeyModal"></button>
+            <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                    <label for="edit-user-username" class="form-label-std mb-1">Username</label>
+                    <input id="edit-user-username" type="text" class="form-control form-control-sm font-monospace" value="@editUserRequest.Username" disabled />
                 </div>
-                <div class="modal-body p-4">
-                    <div class="alert alert-info py-2 small mb-3 d-flex align-items-center gap-2">
-                        <i class="bi bi-info-circle-fill flex-shrink-0"></i>
-                        <div>@L.Get("Users.KeysInfoBanner", selectedUser.Username)</div>
+                <div class="col-md-6">
+                    <label for="edit-user-displayname" class="form-label-std mb-1">@L["Users.DisplayNameLabel"]</label>
+                    <input id="edit-user-displayname" type="text" class="form-control form-control-sm" placeholder="@L["Users.DisplayNamePlaceholder"]" @bind="editUserRequest.DisplayName" />
+                </div>
+                <div class="col-12">
+                    <label for="edit-user-notes" class="form-label-std mb-1">@L["Users.NotesLabel"]</label>
+                    <input id="edit-user-notes" type="text" class="form-control form-control-sm" placeholder="@L["Users.EditNotesPlaceholder"]" @bind="editUserRequest.Notes" />
+                </div>
+            </div>
+
+            <!-- Step 2: Groups & Folder Access -->
+            <div class="form-step-header">
+                <div class="form-step-title">
+                    <span class="form-step-badge">2</span>
+                    <span>@L["Users.Step2Title"]</span>
+                </div>
+                <span class="badge badge-micro bg-primary text-white tabular-nums">
+                    <i class="bi bi-collection-fill" aria-hidden="true"></i> @L.Get("Users.SelectedGroupsCount", editUserRequest.GroupIds.Count)
+                </span>
+            </div>
+
+            <div class="mb-3">
+                <span class="form-label-std mb-1.5 d-block">@L["Users.AssignGroupsEditLabel"]</span>
+
+                <div class="selected-items-box mb-2.5">
+                    <div class="d-flex justify-content-between align-items-center mb-1.5">
+                        <span class="small fw-bold text-primary-emphasis d-flex align-items-center gap-1.5 tabular-nums">
+                            <i class="bi bi-check2-square" aria-hidden="true"></i>
+                            <span>@L.Get("Users.SelectedGroupsBox", editUserRequest.GroupIds.Count)</span>
+                        </span>
+                        @if (editUserRequest.GroupIds.Count > 0)
+                        {
+                            <button type="button" class="btn btn-link btn-sm text-danger-emphasis text-decoration-none p-0 small"
+                                    @onclick="() => editUserRequest.GroupIds.Clear()">
+                                <i class="bi bi-x-circle" aria-hidden="true"></i> @L["Groups.ClearAll"]
+                            </button>
+                        }
+                    </div>
+                    @if (editUserRequest.GroupIds.Count == 0)
+                    {
+                        <div class="text-secondary small py-1">
+                            @L["Users.NoGroupsSelected"]
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-wrap gap-1.5">
+                            @foreach (var gid in editUserRequest.GroupIds.ToList())
+                            {
+                                var grpObj = availableGroups.FirstOrDefault(g => g.Id == gid);
+                                if (grpObj != null)
+                                {
+                                    <span class="selected-item-pill">
+                                        <i class="bi bi-folder-symlink" aria-hidden="true"></i>
+                                        <span>@grpObj.Name</span>
+                                        <span class="opacity-75 font-monospace badge-micro">(@grpObj.RootPath)</span>
+                                        <button type="button" class="selected-item-remove"
+                                                title="@L["Users.RemoveGroupTooltip"]"
+                                                aria-label="@($"{L["Users.RemoveGroupTooltip"]} {grpObj.Name}")"
+                                                @onclick="() => editUserRequest.GroupIds.Remove(gid)">
+                                            <i class="bi bi-x" aria-hidden="true"></i>
+                                        </button>
+                                    </span>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="searchable-dropdown-panel">
+                    <div class="p-2 bg-light border-bottom d-flex flex-wrap align-items-center gap-2">
+                        <div class="input-group input-group-sm flex-grow-1">
+                            <span class="input-group-text bg-white text-muted" aria-hidden="true"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control" aria-label="@L["Users.GroupSearchPlaceholder"]" placeholder="@L["Users.GroupSearchPlaceholder"]"
+                                   @bind="groupSearchTerm" @bind:event="oninput"
+                                   @onfocus="() => isGroupDropdownOpen = true" />
+                            @if (!string.IsNullOrEmpty(groupSearchTerm))
+                            {
+                                <button class="btn btn-outline-secondary" type="button" aria-label="@L["Common.ClearFilters"]" @onclick='() => groupSearchTerm = ""'>
+                                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                                </button>
+                            }
+                        </div>
+                        <div class="d-flex align-items-center gap-1.5">
+                            @if (FilteredGroupCandidates.Any())
+                            {
+                                <button type="button" class="btn btn-outline-primary btn-sm py-0.5 px-2"
+                                        @onclick="() => SelectAllFilteredGroups(editUserRequest.GroupIds)">
+                                    <i class="bi bi-check-all" aria-hidden="true"></i> @L["Users.SelectAllFilteredGroups"]
+                                </button>
+                            }
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2 tabular-nums"
+                                    @onclick="() => isGroupDropdownOpen = !isGroupDropdownOpen">
+                                <i class="bi @(isGroupDropdownOpen ? "bi-chevron-up" : "bi-chevron-down")" aria-hidden="true"></i>
+                                <span>@(isGroupDropdownOpen ? L["Groups.CollapseList"] : L.Get("Users.ExpandGroupsCount", FilteredGroupCandidates.Count()))</span>
+                            </button>
+                        </div>
                     </div>
 
-                    <!-- Navigation Tabs -->
-                    <ul class="nav nav-tabs mb-3">
-                        <li class="nav-item">
-                            <button class="nav-link @(activeKeyTab == "list" ? "active fw-bold" : "text-muted")" @onclick='() => SwitchKeyTab("list")'>
-                                <i class="bi bi-list-ul"></i>
-                                <span>@L["Users.KeysTabList"]</span>
-                                <span class="badge bg-secondary ms-1">@selectedUser.PublicKeys.Count</span>
-                            </button>
-                        </li>
-                        @if (SessionState.CanManageSftp)
-                        {
-                            <li class="nav-item">
-                                <button class="nav-link @(activeKeyTab == "generate" ? "active fw-bold text-primary" : "text-muted")" @onclick='() => SwitchKeyTab("generate")'>
-                                    <i class="bi bi-lightning-charge-fill text-warning"></i>
-                                    <span>@L["Users.KeysTabGen"]</span>
-                                    <span class="badge bg-primary ms-1">NEW</span>
-                                </button>
-                            </li>
-                            <li class="nav-item">
-                                <button class="nav-link @(activeKeyTab == "paste" ? "active fw-bold" : "text-muted")" @onclick='() => SwitchKeyTab("paste")'>
-                                    <i class="bi bi-clipboard-plus"></i>
-                                    <span>@L["Users.KeysTabPaste"]</span>
-                                </button>
-                            </li>
-                        }
-                    </ul>
-
-                    @if (activeKeyTab == "list")
+                    @if (isGroupDropdownOpen)
                     {
-                        <!-- Current Keys List -->
-                        <h6 class="fw-bold mb-2">@L.Get("Users.ActiveKeysHeading", selectedUser.PublicKeys.Count)</h6>
-                        @if (!selectedUser.PublicKeys.Any())
-                        {
-                            <div class="text-center text-muted py-4 bg-light rounded mb-3">
-                                <i class="bi bi-key fs-3 d-block text-secondary mb-1"></i>
-                                <small>@L["Users.NoKeysYet"]</small>
-                                @if (SessionState.CanManageSftp)
+                        <div class="searchable-dropdown-list">
+                            @if (availableGroups.Count == 0)
+                            {
+                                <div class="text-muted small text-center py-3">@L["Users.NoGroupsInSystem"]</div>
+                            }
+                            else if (!FilteredGroupCandidates.Any())
+                            {
+                                <div class="text-muted small text-center py-3">@L.Get("Users.NoGroupMatches", groupSearchTerm)</div>
+                            }
+                            else
+                            {
+                                @foreach (var g in FilteredGroupCandidates)
                                 {
-                                    <div class="mt-2">
-                                        <button class="btn btn-sm btn-outline-primary" @onclick='() => SwitchKeyTab("generate")'>
-                                            <i class="bi bi-lightning-charge-fill text-warning"></i>
-                                            <span>@L["Users.KeysTabGen"]</span>
-                                        </button>
-                                    </div>
-                                }
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="list-group mb-3">
-                                @foreach (var key in selectedUser.PublicKeys)
-                                {
-                                    bool isAuto = !string.IsNullOrWhiteSpace(key.Comment) && key.Comment.Contains("automation", StringComparison.OrdinalIgnoreCase);
-                                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5">
-                                        <div class="space-y-1">
-                                            <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                <span class="badge bg-secondary font-monospace">@key.KeyType</span>
-                                                @if (isAuto)
-                                                {
-                                                    <span class="badge bg-warning text-dark d-flex align-items-center gap-1">
-                                                        <i class="bi bi-robot"></i>
-                                                        <span>Automation</span>
-                                                    </span>
-                                                }
-                                                <span class="fw-bold font-monospace small">@key.FingerprintSha256</span>
-                                            </div>
-                                            <div class="text-muted small">
-                                                <span>Comment: <strong>@(key.Comment ?? "-")</strong></span>
-                                                <span class="mx-1">•</span>
-                                                <span>@L.Get("Users.AddedAt", key.AddedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))</span>
+                                    bool isSelected = editUserRequest.GroupIds.Contains(g.Id);
+                                    <button type="button"
+                                            class="searchable-dropdown-item @(isSelected ? "selected" : "")"
+                                            @onclick="() => ToggleGroupByClick(editUserRequest.GroupIds, g.Id)">
+                                        <div class="d-flex align-items-center gap-2.5">
+                                            <i class="bi @(isSelected ? "bi-check-square-fill text-primary" : "bi-square text-muted") fs-6" aria-hidden="true"></i>
+                                            <div class="text-start">
+                                                <span class="fw-bold small @(isSelected ? "text-primary-emphasis" : "text-dark")">@g.Name</span>
+                                                <span class="text-muted font-monospace small ms-1.5">(@g.RootPath)</span>
                                             </div>
                                         </div>
-                                        <div class="d-flex align-items-center gap-1">
-                                            <button class="btn btn-outline-secondary btn-sm" title="@L["Users.SnippetTooltip"]" @onclick="() => OpenQuickSnippet(key)">
-                                                <i class="bi bi-code-slash"></i>
-                                                <span>@L["Users.SnippetBtn"]</span>
-                                            </button>
-                                            @if (SessionState.CanManageSftp)
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="badge badge-micro @(g.PermissionType == SftpPermissionType.ReadWrite ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle")">
+                                                @(g.PermissionType == SftpPermissionType.ReadWrite ? "Read/Write" : "Read-Only")
+                                            </span>
+                                            @if (isSelected)
                                             {
-                                                <button class="btn btn-outline-danger btn-sm" title="@L["Users.RevokeTooltip"]" @onclick="() => DeletePublicKey(key.Id)">
-                                                    <i class="bi bi-trash3"></i>
-                                                    <span>@L["Common.Delete"]</span>
-                                                </button>
+                                                <span class="badge badge-micro bg-primary text-white">
+                                                    <i class="bi bi-check-lg" aria-hidden="true"></i> @L["Groups.SelectedBadge"]
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted badge-micro">@L["Users.ClickToSelect"]</span>
                                             }
                                         </div>
-                                    </div>
+                                    </button>
                                 }
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Custom Root Path Override -->
+            <div class="card rounded-3 p-3 mb-3 @(useCustomRootEdit ? "border-primary bg-primary-subtle bg-opacity-10" : "border bg-light")">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <div class="fw-bold small text-dark d-flex align-items-center gap-1.5">
+                            <i class="bi @(useCustomRootEdit ? "bi-check-circle-fill text-primary" : "bi-folder-symlink text-primary")" aria-hidden="true"></i>
+                            <span>@L["Users.CustomRootTitle"]</span>
+                            @if (useCustomRootEdit)
+                            {
+                                <span class="badge badge-micro bg-primary text-white ms-1">@L["Users.EnabledBadge"]</span>
+                            }
+                        </div>
+                        <div class="text-muted mt-0.5 small">
+                            @L["Users.CustomRootDesc"] (<code>@($"{SshManager.SftpRoot}\\{editUserRequest.Username}")</code>)
+                        </div>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="chkCustomRootEdit" aria-label="@L["Users.CustomRootTitle"]" @bind="useCustomRootEdit" @bind:after="OnToggleCustomRootEdit" />
+                    </div>
+                </div>
+
+                @if (useCustomRootEdit)
+                {
+                    <div class="row g-2 mt-2 pt-2 border-top">
+                        <div class="col-12">
+                            <label for="edit-custom-root-path" class="form-label-std mb-1">Custom Root Path</label>
+                            <div class="input-group input-group-sm">
+                                <input id="edit-custom-root-path" type="text" class="form-control font-monospace" placeholder="@L["Users.CustomRootPlaceholder"]" @bind="editUserRequest.CustomRootPath" @bind:event="oninput" />
+                                <button class="btn btn-outline-secondary" type="button" @onclick="OpenFolderBrowserForEdit">
+                                    <i class="bi bi-folder2-open" aria-hidden="true"></i>
+                                    <span>@L["Groups.BrowseFolderBtn"]</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit-access-mode" class="form-label-std mb-1">Access Mode</label>
+                            <select id="edit-access-mode" class="form-select form-select-sm" @bind="editUserRequest.AccessMode">
+                                <option value="@SftpAccessMode.VirtualFolder">@L["Users.ModeVirtualOption"]</option>
+                                <option value="@SftpAccessMode.DirectChroot">@L["Users.ModeChrootOption"]</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit-perm-type" class="form-label-std mb-1">@L["Groups.ColPermission"] (Permission)</label>
+                            <select id="edit-perm-type" class="form-select form-select-sm" @bind="editUserRequest.CustomPermissionType">
+                                <option value="@SftpPermissionType.ReadWrite">@L["Users.PermRwOption"]</option>
+                                <option value="@SftpPermissionType.ReadOnly">@L["Users.PermRoOption"]</option>
+                            </select>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Live Effective Path Preview -->
+            <div class="effective-preview-box d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="small">
+                    <div class="fw-bold d-flex align-items-center gap-1.5">
+                        <i class="bi bi-folder-check" aria-hidden="true"></i>
+                        <span>@L["Users.EffectivePreviewTitle"]</span>
+                    </div>
+                    <div class="font-monospace fw-bold mt-0.5 text-break">
+                        @GetEditEffectivePathPreview()
+                    </div>
+                </div>
+                <span class="badge bg-white text-primary-emphasis border border-primary-subtle">
+                    @(editUserRequest.GroupIds.Count > 0 ? L.Get("Users.LinkedGroupsBadge", editUserRequest.GroupIds.Count) : L["Users.PersonalFolderBadge"])
+                </span>
+            </div>
+        }
+    </ChildContent>
+    <FooterContent>
+        <div class="d-flex justify-content-between align-items-center w-100">
+            <span class="small text-muted">@L["Users.EditImmediateNote"]</span>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isEditModalOpen = false">@L["Common.Cancel"]</button>
+                <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitEditUser" disabled="@isSubmitting">
+                    @if (isSubmitting)
+                    {
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                        <span>@L["Common.Saving"]</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check-lg" aria-hidden="true"></i>
+                        <span>@L["Groups.SaveChangesBtn"]</span>
+                    }
+                </button>
+            </div>
+        </div>
+    </FooterContent>
+</UiModal>
+
+<!-- Modal: SSH Keys Manager -->
+<UiModal IsOpen="@(isKeyModalOpen && selectedUser != null)"
+         Title="@(selectedUser != null ? L.Get("Users.KeysModalTitle", selectedUser.Username) : "")"
+         IconClass="bi-key-fill"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-lg"
+         OnClose="CloseKeyModal">
+    <ChildContent>
+        @if (selectedUser != null)
+        {
+            <div class="alert alert-info py-2 small mb-3 d-flex align-items-center gap-2">
+                <i class="bi bi-info-circle-fill flex-shrink-0" aria-hidden="true"></i>
+                <div>@L.Get("Users.KeysInfoBanner", selectedUser.Username)</div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <ul class="nav nav-tabs mb-3" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" aria-selected="@(activeKeyTab == "list" ? "true" : "false")"
+                            class="nav-link @(activeKeyTab == "list" ? "active fw-bold" : "text-muted")"
+                            @onclick='() => SwitchKeyTab("list")'>
+                        <i class="bi bi-list-ul" aria-hidden="true"></i>
+                        <span>@L["Users.KeysTabList"]</span>
+                        <span class="badge bg-secondary ms-1 tabular-nums">@selectedUser.PublicKeys.Count</span>
+                    </button>
+                </li>
+                @if (SessionState.CanManageSftp)
+                {
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" aria-selected="@(activeKeyTab == "generate" ? "true" : "false")"
+                                class="nav-link @(activeKeyTab == "generate" ? "active fw-bold" : "text-muted")"
+                                @onclick='() => SwitchKeyTab("generate")'>
+                            <i class="bi bi-lightning-charge-fill text-warning-emphasis" aria-hidden="true"></i>
+                            <span>@L["Users.KeysTabGen"]</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" aria-selected="@(activeKeyTab == "paste" ? "true" : "false")"
+                                class="nav-link @(activeKeyTab == "paste" ? "active fw-bold" : "text-muted")"
+                                @onclick='() => SwitchKeyTab("paste")'>
+                            <i class="bi bi-clipboard-plus" aria-hidden="true"></i>
+                            <span>@L["Users.KeysTabPaste"]</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+
+            @if (activeKeyTab == "list")
+            {
+                <h3 class="h6 fw-bold mb-2">@L.Get("Users.ActiveKeysHeading", selectedUser.PublicKeys.Count)</h3>
+                @if (!selectedUser.PublicKeys.Any())
+                {
+                    <div class="text-center text-muted py-4 bg-light rounded-3 border mb-3">
+                        <i class="bi bi-key fs-3 d-block text-secondary mb-1" aria-hidden="true"></i>
+                        <small>@L["Users.NoKeysYet"]</small>
+                        @if (SessionState.CanManageSftp)
+                        {
+                            <div class="mt-2">
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick='() => SwitchKeyTab("generate")'>
+                                    <i class="bi bi-lightning-charge-fill text-warning-emphasis" aria-hidden="true"></i>
+                                    <span>@L["Users.KeysTabGen"]</span>
+                                </button>
                             </div>
                         }
-                    }
-                    else if (activeKeyTab == "generate")
-                    {
-                        @if (generatedResult == null)
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group mb-3">
+                        @foreach (var key in selectedUser.PublicKeys)
                         {
-                            <!-- Generate Key Form -->
-                            <div class="card border rounded-3 p-3 bg-light">
-                                <h6 class="fw-bold mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-lightning-charge-fill text-warning"></i>
-                                    <span>@L["Users.GenTitle"]</span>
-                                </h6>
-                                <p class="text-muted small mb-3">
-                                    @L["Users.GenDesc"]
-                                </p>
+                            bool isAuto = !string.IsNullOrWhiteSpace(key.Comment) && key.Comment.Contains("automation", StringComparison.OrdinalIgnoreCase);
+                            <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-2.5">
+                                <div class="space-y-1 min-w-0">
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="badge bg-secondary font-monospace">@key.KeyType</span>
+                                        @if (isAuto)
+                                        {
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle d-inline-flex align-items-center gap-1">
+                                                <i class="bi bi-robot" aria-hidden="true"></i>
+                                                <span>Automation</span>
+                                            </span>
+                                        }
+                                        <span class="fw-bold font-monospace small text-break">@key.FingerprintSha256</span>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <span>Comment: <strong>@(key.Comment ?? "-")</strong></span>
+                                        <span class="mx-1">•</span>
+                                        <span class="tabular-nums">@L.Get("Users.AddedAt", key.AddedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))</span>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center gap-1">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" title="@L["Users.SnippetTooltip"]" @onclick="() => OpenQuickSnippet(key)">
+                                        <i class="bi bi-code-slash" aria-hidden="true"></i>
+                                        <span>@L["Users.SnippetBtn"]</span>
+                                    </button>
+                                    @if (SessionState.CanManageSftp)
+                                    {
+                                        <button type="button" class="btn btn-outline-danger btn-sm" title="@L["Users.RevokeTooltip"]" @onclick="() => DeletePublicKey(key.Id)">
+                                            <i class="bi bi-trash3" aria-hidden="true"></i>
+                                            <span>@L["Common.Delete"]</span>
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+            else if (activeKeyTab == "generate")
+            {
+                @if (generatedResult == null)
+                {
+                    <!-- Generate Key Form -->
+                    <div class="card border rounded-3 p-3 bg-light">
+                        <h3 class="h6 fw-bold mb-1 d-flex align-items-center gap-2">
+                            <i class="bi bi-lightning-charge-fill text-warning-emphasis" aria-hidden="true"></i>
+                            <span>@L["Users.GenTitle"]</span>
+                        </h3>
+                        <p class="text-muted small mb-3">
+                            @L["Users.GenDesc"]
+                        </p>
 
-                                @if (!string.IsNullOrWhiteSpace(genErrorMessage))
+                        @if (!string.IsNullOrWhiteSpace(genErrorMessage))
+                        {
+                            <div class="alert alert-danger py-2 small mb-3 d-flex align-items-center gap-2" role="alert">
+                                <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                                <div>@genErrorMessage</div>
+                            </div>
+                        }
+
+                        <div class="mb-3">
+                            <span class="form-label-std mb-1.5 d-block">@L["Users.SelectAlgo"]</span>
+                            <div class="row g-3" role="radiogroup" aria-label="@L["Users.SelectAlgo"]">
+                                <div class="col-sm-6">
+                                    <UiSelectionCard IsSelected='@(genKeyType == "ed25519")'
+                                                     Title="Ed25519"
+                                                     BadgeText="@L["Users.Recommended"]"
+                                                     BadgeClass="bg-primary-subtle text-primary-emphasis border border-primary-subtle"
+                                                     Description="@L["Users.Ed25519Desc"]"
+                                                     OnSelect='() => genKeyType = "ed25519"' />
+                                </div>
+                                <div class="col-sm-6">
+                                    <UiSelectionCard IsSelected='@(genKeyType == "rsa")'
+                                                     Title="RSA 4096-bit"
+                                                     BadgeText="Compatibility"
+                                                     BadgeClass="bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle"
+                                                     Description="@L["Users.RsaDesc"]"
+                                                     OnSelect='() => genKeyType = "rsa"' />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="gen-key-comment" class="form-label-std mb-1">
+                                @L["Users.GenCommentLabel"] <span class="text-danger">*</span>
+                            </label>
+                            <input id="gen-key-comment" type="text" class="form-control form-control-sm font-monospace" placeholder="@L["Users.GenCommentPlaceholder"]" @bind="genComment" @bind:event="oninput" />
+                            <div class="form-text small">
+                                @L["Users.GenCommentHelp"]
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="gen-key-passphrase" class="form-label-std mb-0">@L["Users.GenPassphraseLabel"]</label>
+                                <span class="badge badge-micro bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">@L["Users.OptionalBlank"]</span>
+                            </div>
+                            <input id="gen-key-passphrase" type="password" class="form-control form-control-sm" placeholder="@L["Users.GenPassphrasePlaceholder"]" @bind="genPassphrase" />
+                        </div>
+
+                        <div class="alert alert-warning py-2 small mb-3 d-flex align-items-start gap-2">
+                            <i class="bi bi-shield-lock-fill text-warning-emphasis flex-shrink-0 mt-0.5" aria-hidden="true"></i>
+                            <div>
+                                <strong>@L["Users.ZeroKnowledgeTitle"]</strong> @L["Users.ZeroKnowledgeDesc"]
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <span class="small d-inline-flex align-items-center gap-1 @(string.IsNullOrWhiteSpace(genComment) ? "text-warning-emphasis" : "text-success-emphasis fw-semibold")">
+                                <i class="bi @(string.IsNullOrWhiteSpace(genComment) ? "bi-info-circle-fill" : "bi-check-circle-fill")" aria-hidden="true"></i>
+                                <span>@(string.IsNullOrWhiteSpace(genComment) ? L["Users.GenMissingComment"] : L["Users.GenReady"])</span>
+                            </span>
+                            <button type="button" class="btn btn-primary btn-sm" @onclick="HandleGenerateKey" disabled="@(isGeneratingKey || string.IsNullOrWhiteSpace(genComment))">
+                                @if (isGeneratingKey)
                                 {
-                                    <div class="alert alert-danger py-2 small mb-3 d-flex align-items-center gap-2">
-                                        <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                                        <div>@genErrorMessage</div>
-                                    </div>
+                                    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                                    <span>@L["Users.GeneratingKey"]</span>
                                 }
+                                else
+                                {
+                                    <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>
+                                    <span>@L["Users.GenerateKeyBtn"]</span>
+                                }
+                            </button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <!-- One-Time Private Key Delivery View -->
+                    <div class="space-y-3">
+                        <div class="alert alert-danger py-2.5 small mb-3 border-danger d-flex align-items-start gap-2.5" role="alert">
+                            <i class="bi bi-exclamation-octagon-fill fs-5 text-danger-emphasis flex-shrink-0" aria-hidden="true"></i>
+                            <div>
+                                <div class="fw-bold text-uppercase">@L["Users.OneTimeWarningTitle"]</div>
+                                <div>@L["Users.OneTimeWarningDesc"]</div>
+                            </div>
+                        </div>
 
-                                <div class="mb-3">
-                                    <label class="form-label-std mb-1.5">@L["Users.SelectAlgo"]</label>
-                                    <div class="row g-3">
-                                        <div class="col-sm-6">
-                                            <div class="selection-card @(genKeyType == "ed25519" ? "active" : "")"
-                                                 @onclick='() => genKeyType = "ed25519"'>
-                                                <div>
-                                                    <div class="d-flex align-items-center gap-2 mb-1">
-                                                        <i class="bi @(genKeyType == "ed25519" ? "bi-check-circle-fill text-primary" : "bi-circle text-muted") fs-6"></i>
-                                                        <span class="fw-bold small">Ed25519</span>
-                                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace" style="font-size: 10px;">@L["Users.Recommended"]</span>
-                                                    </div>
-                                                    <div class="form-hint" style="padding-left: 1.6rem;">
-                                                        @L["Users.Ed25519Desc"]
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div class="col-sm-6">
-                                            <div class="selection-card @(genKeyType == "rsa" ? "active" : "")"
-                                                 @onclick='() => genKeyType = "rsa"'>
-                                                <div>
-                                                    <div class="d-flex align-items-center gap-2 mb-1">
-                                                        <i class="bi @(genKeyType == "rsa" ? "bi-check-circle-fill text-primary" : "bi-circle text-muted") fs-6"></i>
-                                                        <span class="fw-bold small">RSA 4096-bit</span>
-                                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle font-monospace" style="font-size: 10px;">Compatibility</span>
-                                                    </div>
-                                                    <div class="form-hint" style="padding-left: 1.6rem;">
-                                                        @L["Users.RsaDesc"]
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                        <!-- Action Toolbar -->
+                        <div class="card p-2.5 bg-light border mb-3">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div class="small">
+                                    <span class="text-muted">@L["Users.FileNameLabel"] </span>
+                                    <code class="fw-bold">@GetPemFileName()</code>
                                 </div>
-
-                                <div class="mb-3">
-                                    <label class="form-label small fw-bold mb-1">
-                                        @L["Users.GenCommentLabel"]
-                                        <span class="text-danger">*</span>
-                                    </label>
-                                    <input type="text" class="form-control form-control-sm font-monospace" placeholder="@L["Users.GenCommentPlaceholder"]" @bind="genComment" @bind:event="oninput" />
-                                    <div class="form-text small" style="font-size: 11px;">
-                                        @L["Users.GenCommentHelp"]
-                                    </div>
-                                </div>
-
-                                <div class="mb-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <label class="form-label small fw-bold mb-0">@L["Users.GenPassphraseLabel"]</label>
-                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle" style="font-size: 10px;">@L["Users.OptionalBlank"]</span>
-                                    </div>
-                                    <input type="password" class="form-control form-control-sm" placeholder="@L["Users.GenPassphrasePlaceholder"]" @bind="genPassphrase" />
-                                </div>
-
-                                <div class="alert alert-warning py-2 small mb-3 d-flex align-items-start gap-2">
-                                    <i class="bi bi-shield-lock-fill text-warning flex-shrink-0 mt-0.5"></i>
-                                    <div>
-                                        <strong>@L["Users.ZeroKnowledgeTitle"]</strong> @L["Users.ZeroKnowledgeDesc"]
-                                    </div>
-                                </div>
-
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <span class="small d-inline-flex align-items-center gap-1 @(string.IsNullOrWhiteSpace(genComment) ? "text-warning-emphasis" : "text-success fw-semibold")">
-                                        <i class="bi @(string.IsNullOrWhiteSpace(genComment) ? "bi-info-circle-fill" : "bi-check-circle-fill")"></i>
-                                        <span>@(string.IsNullOrWhiteSpace(genComment) ? L["Users.GenMissingComment"] : L["Users.GenReady"])</span>
-                                    </span>
-                                    <button type="button" class="btn btn-primary btn-sm d-flex align-items-center gap-1.5" @onclick="HandleGenerateKey" disabled="@(isGeneratingKey || string.IsNullOrWhiteSpace(genComment))">
-                                        @if (isGeneratingKey)
-                                        {
-                                            <span class="spinner-border spinner-border-sm"></span>
-                                            <span>@L["Users.GeneratingKey"]</span>
-                                        }
-                                        else
-                                        {
-                                            <i class="bi bi-lightning-charge-fill"></i>
-                                            <span>@L["Users.GenerateKeyBtn"]</span>
-                                        }
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-success btn-sm" @onclick="DownloadPrivateKeyPem">
+                                        <i class="bi bi-download" aria-hidden="true"></i>
+                                        <span>@L["Users.DownloadPemBtn"]</span>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="CopyPrivateKeyToClipboard">
+                                        <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+                                        <span>@copyKeyBtnText</span>
                                     </button>
                                 </div>
                             </div>
-                        }
-                        else
-                        {
-                            <!-- One-Time Private Key Delivery View -->
-                            <div class="space-y-3">
-                                <div class="alert alert-danger py-2.5 small mb-3 border-danger d-flex align-items-start gap-2.5">
-                                    <i class="bi bi-exclamation-octagon-fill fs-5 text-danger flex-shrink-0"></i>
-                                    <div>
-                                        <div class="fw-bold uppercase">@L["Users.OneTimeWarningTitle"]</div>
-                                        <div>@L["Users.OneTimeWarningDesc"]</div>
-                                    </div>
-                                </div>
+                        </div>
 
-                                <!-- Action Toolbar -->
-                                <div class="card p-2.5 bg-light border mb-3">
-                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                        <div class="small">
-                                            <span class="text-muted">@L["Users.FileNameLabel"] </span>
-                                            <code class="fw-bold">@GetPemFileName()</code>
-                                        </div>
-                                        <div class="d-flex gap-2">
-                                            <button class="btn btn-success btn-sm d-flex align-items-center gap-1" @onclick="DownloadPrivateKeyPem">
-                                                <i class="bi bi-download"></i>
-                                                <span>@L["Users.DownloadPemBtn"]</span>
-                                            </button>
-                                            <button class="btn btn-outline-primary btn-sm d-flex align-items-center gap-1" @onclick="CopyPrivateKeyToClipboard">
-                                                <i class="bi bi-clipboard-check"></i>
-                                                <span>@copyKeyBtnText</span>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
+                        <!-- Private Key Readonly Textarea -->
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="generated-private-key" class="form-label-std mb-0">@L["Users.PrivateKeyContentLabel"]</label>
+                                <span class="text-muted badge-micro">@generatedResult.KeyType (@generatedResult.FingerprintSha256)</span>
+                            </div>
+                            <textarea id="generated-private-key" class="form-control form-control-sm font-monospace bg-dark text-white" rows="6" readonly>@generatedResult.PrivateKeyPem</textarea>
+                        </div>
 
-                                <!-- Private Key Readonly Textarea -->
-                                <div class="mb-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <label class="form-label small fw-bold mb-0">@L["Users.PrivateKeyContentLabel"]</label>
-                                        <span class="text-muted small" style="font-size: 11px;">@generatedResult.KeyType (@generatedResult.FingerprintSha256)</span>
-                                    </div>
-                                    <textarea class="form-control form-control-sm font-monospace bg-dark text-white" rows="6" readonly>@generatedResult.PrivateKeyPem</textarea>
-                                </div>
-
-                                <!-- Code Snippets Section -->
-                                <div class="card border rounded-3 mb-3 overflow-hidden">
-                                    <div class="card-header bg-light py-1.5 px-3 d-flex justify-content-between align-items-center">
-                                        <span class="small fw-bold d-flex align-items-center gap-1">
-                                            <i class="bi bi-code-slash text-primary"></i>
-                                            <span>@L["Users.SnippetAccordionTitle"]</span>
-                                        </span>
-                                        <ul class="nav nav-pills" style="font-size: 11px;">
-                                            <li class="nav-item">
-                                                <button class="nav-link py-0.5 px-2 @(activeSnippetTab == "cli" ? "active" : "")" @onclick='() => activeSnippetTab = "cli"'>OpenSSH CLI</button>
-                                            </li>
-                                            <li class="nav-item">
-                                                <button class="nav-link py-0.5 px-2 @(activeSnippetTab == "ps" ? "active" : "")" @onclick='() => activeSnippetTab = "ps"'>PowerShell</button>
-                                            </li>
-                                        </ul>
-                                    </div>
-                                    <div class="card-body p-2 bg-dark text-white font-monospace small" style="font-size: 11px;">
-                                        @if (activeSnippetTab == "cli")
-                                        {
-                                            <pre class="mb-0 text-white"># 1. Test SFTP connection
+                        <!-- Code Snippets Section -->
+                        <div class="card border rounded-3 mb-3 overflow-hidden">
+                            <div class="card-header bg-light py-1.5 px-3 d-flex justify-content-between align-items-center">
+                                <span class="small fw-bold d-flex align-items-center gap-1">
+                                    <i class="bi bi-code-slash text-primary" aria-hidden="true"></i>
+                                    <span>@L["Users.SnippetAccordionTitle"]</span>
+                                </span>
+                                <ul class="nav nav-pills small">
+                                    <li class="nav-item">
+                                        <button type="button" class="nav-link py-0.5 px-2 @(activeSnippetTab == "cli" ? "active" : "")" @onclick='() => activeSnippetTab = "cli"'>OpenSSH CLI</button>
+                                    </li>
+                                    <li class="nav-item">
+                                        <button type="button" class="nav-link py-0.5 px-2 @(activeSnippetTab == "ps" ? "active" : "")" @onclick='() => activeSnippetTab = "ps"'>PowerShell</button>
+                                    </li>
+                                </ul>
+                            </div>
+                            <div class="card-body p-2.5 bg-dark text-white font-monospace small">
+                                @if (activeSnippetTab == "cli")
+                                {
+                                    <pre class="mb-0 text-white"># 1. Test SFTP connection
 sftp -i ./@GetPemFileName() -P 22 @selectedUser.Username@@localhost
 
 # 2. Sample automated upload (Batch Mode)
 echo "put sales_data_*.csv /files/" | sftp -b - -i ./@GetPemFileName() @selectedUser.Username@@localhost</pre>
-                                        }
-                                        else
-                                        {
-                                            <pre class="mb-0 text-white"># PowerShell Automation Script (Windows Task Scheduler)
+                                }
+                                else
+                                {
+                                    <pre class="mb-0 text-white"># PowerShell Automation Script (Windows Task Scheduler)
 $KeyPath = "$PSScriptRoot\@GetPemFileName()"
 
 # Restrict NTFS permissions to current user only (OpenSSH requirement)
@@ -1330,218 +1316,203 @@ icacls.exe $KeyPath /inheritance:r /grant:r "$($env:USERNAME):(R)"
 
 # Run SFTP Batch upload to Chroot Directory
 $Batch = "put C:\Data\export_*.csv /files/`nbye"
-$Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
-                                        }
-                                    </div>
-                                </div>
-
-                                <!-- Safety Gate Checkbox before Close -->
-                                <div class="card p-3 border-secondary bg-light mb-2">
-                                    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
-                                        <div class="form-check mb-0">
-                                            <input class="form-check-input" type="checkbox" id="chkConfirmed" @bind="hasConfirmedKeySaved" />
-                                            <label class="form-check-label small fw-bold" for="chkConfirmed">
-                                                @L["Users.OneTimeAck"]
-                                            </label>
-                                        </div>
-                                        <button class="btn btn-primary btn-sm d-flex align-items-center gap-1" disabled="@(!hasConfirmedKeySaved)" @onclick="CloseKeyGenerationResult">
-                                            <i class="bi bi-check2-circle"></i>
-                                            <span>@L["Users.FinishSavedBtn"]</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        }
-                    }
-                    else if (activeKeyTab == "paste")
-                    {
-                        <!-- Add New Key Form (Existing Paste) -->
-                        <div class="card border rounded-3 p-3 bg-light">
-                            <h6 class="fw-bold mb-2">@L["Users.PasteTitle"]</h6>
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold mb-1">@L["Users.PasteLabel"]</label>
-                                <textarea class="form-control form-control-sm font-monospace" rows="3" placeholder="ssh-rsa AAAAB3... / ---- BEGIN SSH2 PUBLIC KEY ----" @bind="newRawKey" @bind:event="oninput" @bind:after="PreviewParsedKey"></textarea>
-                            </div>
-
-                            @if (keyParsePreview != null)
-                            {
-                                @if (keyParsePreview.IsSuccess)
-                                {
-                                    <div class="alert alert-success py-2 small mb-2">
-                                        <div><strong>Key Type:</strong> @keyParsePreview.KeyType</div>
-                                        <div><strong>SHA-256 Fingerprint:</strong> <code>@keyParsePreview.FingerprintSha256</code></div>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-bold mb-1">@L["Users.PasteCommentLabel"]</label>
-                                        <input type="text" class="form-control form-control-sm font-monospace" placeholder="@L["Users.PasteCommentPlaceholder"]" @bind="customPasteComment" />
-                                    </div>
+$Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
                                 }
-                                else
-                                {
-                                    <div class="alert alert-danger py-2 small mb-2 d-flex align-items-center gap-2">
-                                        <i class="bi bi-exclamation-circle-fill flex-shrink-0"></i>
-                                        <div>@keyParsePreview.ErrorMessage</div>
-                                    </div>
-                                }
-                            }
+                            </div>
+                        </div>
 
-                            <div class="d-flex justify-content-end">
-                                <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitAddKey" disabled="@(keyParsePreview?.IsSuccess != true || isAddingKey)">
-                                    @if (isAddingKey)
-                                    {
-                                        <span class="spinner-border spinner-border-sm"></span>
-                                        <span>@L["Common.Saving"]</span>
-                                    }
-                                    else
-                                    {
-                                        <i class="bi bi-plus-lg"></i>
-                                        <span>@L["Users.AddPublicKeyBtn"]</span>
-                                    }
+                        <!-- Safety Gate Checkbox before Close -->
+                        <div class="card p-3 border-secondary bg-light mb-2">
+                            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input" type="checkbox" id="chkConfirmed" @bind="hasConfirmedKeySaved" />
+                                    <label class="form-check-label small fw-bold" for="chkConfirmed">
+                                        @L["Users.OneTimeAck"]
+                                    </label>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm" disabled="@(!hasConfirmedKeySaved)" @onclick="CloseKeyGenerationResult">
+                                    <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                                    <span>@L["Users.FinishSavedBtn"]</span>
                                 </button>
                             </div>
                         </div>
+                    </div>
+                }
+            }
+            else if (activeKeyTab == "paste")
+            {
+                <div class="card border rounded-3 p-3 bg-light">
+                    <h3 class="h6 fw-bold mb-2">@L["Users.PasteTitle"]</h3>
+                    <div class="mb-2">
+                        <label for="paste-ssh-key" class="form-label-std mb-1">@L["Users.PasteLabel"]</label>
+                        <textarea id="paste-ssh-key" class="form-control form-control-sm font-monospace" rows="3" placeholder="ssh-rsa AAAAB3... / ---- BEGIN SSH2 PUBLIC KEY ----" @bind="newRawKey" @bind:event="oninput" @bind:after="PreviewParsedKey"></textarea>
+                    </div>
+
+                    @if (keyParsePreview != null)
+                    {
+                        @if (keyParsePreview.IsSuccess)
+                        {
+                            <div class="alert alert-success py-2 small mb-2">
+                                <div><strong>Key Type:</strong> @keyParsePreview.KeyType</div>
+                                <div><strong>SHA-256 Fingerprint:</strong> <code>@keyParsePreview.FingerprintSha256</code></div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="paste-ssh-comment" class="form-label-std mb-1">@L["Users.PasteCommentLabel"]</label>
+                                <input id="paste-ssh-comment" type="text" class="form-control form-control-sm font-monospace" placeholder="@L["Users.PasteCommentPlaceholder"]" @bind="customPasteComment" />
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="alert alert-danger py-2 small mb-2 d-flex align-items-center gap-2" role="alert">
+                                <i class="bi bi-exclamation-circle-fill flex-shrink-0" aria-hidden="true"></i>
+                                <div>@keyParsePreview.ErrorMessage</div>
+                            </div>
+                        }
                     }
+
+                    <div class="d-flex justify-content-end">
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitAddKey" disabled="@(keyParsePreview?.IsSuccess != true || isAddingKey)">
+                            @if (isAddingKey)
+                            {
+                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                                <span>@L["Common.Saving"]</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                                <span>@L["Users.AddPublicKeyBtn"]</span>
+                            }
+                        </button>
+                    </div>
                 </div>
-            </div>
-        </div>
-    </div>
-}
+            }
+        }
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CloseKeyModal">@L["Common.Close"]</button>
+    </FooterContent>
+</UiModal>
 
 <!-- Modal: Quick Snippet View -->
-@if (isSnippetModalOpen && selectedSnippetKey != null && selectedUser != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white py-2.5">
-                    <h6 class="modal-title d-flex align-items-center gap-2 mb-0">
-                        <i class="bi bi-code-slash text-primary"></i>
-                        <span>@L.Get("Users.SnippetModalTitle", selectedSnippetKey.Comment ?? "")</span>
-                    </h6>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => isSnippetModalOpen = false"></button>
-                </div>
-                <div class="modal-body p-3">
-                    <p class="small text-muted mb-2">
-                        @L["Users.SnippetModalDesc"]
-                    </p>
-                    <div class="p-2 bg-dark text-white rounded font-monospace small mb-3">
-                        sftp -i ./path_to_private_key.pem -P 22 @selectedUser.Username@@localhost
-                    </div>
-                    <div class="d-flex justify-content-end">
-                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => isSnippetModalOpen = false">
-                            @L["Common.Close"]
-                        </button>
-                    </div>
-                </div>
+<UiModal IsOpen="@(isSnippetModalOpen && selectedSnippetKey != null && selectedUser != null)"
+         Title="@(selectedSnippetKey != null ? L.Get("Users.SnippetModalTitle", selectedSnippetKey.Comment ?? "") : "")"
+         IconClass="bi-code-slash"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-md"
+         OnClose="() => isSnippetModalOpen = false">
+    <ChildContent>
+        @if (selectedUser != null)
+        {
+            <p class="small text-muted mb-2">
+                @L["Users.SnippetModalDesc"]
+            </p>
+            <div class="p-2.5 bg-dark text-white rounded font-monospace small mb-0">
+                sftp -i ./path_to_private_key.pem -P 22 @selectedUser.Username@@localhost
             </div>
-        </div>
-    </div>
-}
+        }
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => isSnippetModalOpen = false">
+            @L["Common.Close"]
+        </button>
+    </FooterContent>
+</UiModal>
 
 <!-- Modal: Reset Password -->
-@if (isResetPasswordModalOpen && selectedUser != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-shield-lock-fill text-primary"></i>
-                        <span>@L.Get("Users.ResetWinPwdTitle", selectedUser.Username)</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => isResetPasswordModalOpen = false"></button>
-                </div>
-                <div class="modal-body p-4">
-                    @if (!string.IsNullOrEmpty(resetPasswordError))
-                    {
-                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3">
-                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                            <div>@resetPasswordError</div>
-                        </div>
-                    }
+<UiModal IsOpen="@(isResetPasswordModalOpen && selectedUser != null)"
+         Title="@(selectedUser != null ? L.Get("Users.ResetWinPwdTitle", selectedUser.Username) : "")"
+         IconClass="bi-shield-lock-fill"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-md"
+         OnClose="() => isResetPasswordModalOpen = false">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(resetPasswordError))
+        {
+            <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3" role="alert">
+                <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                <div>@resetPasswordError</div>
+            </div>
+        }
 
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small mb-1">@L["Users.NewWinPwdLabel"] <span class="text-danger">*</span></label>
-                        <div class="input-group input-group-sm">
-                            <input type="@(showResetPassword ? "text" : "password")" class="form-control" @bind="newResetPassword" @bind:event="oninput" placeholder="@L["Users.NewWinPwdPlaceholder"]" autofocus />
-                            <button class="btn btn-outline-secondary" type="button" title="@(showResetPassword ? L["Common.HidePassword"] : L["Common.ShowPassword"])" @onclick="() => showResetPassword = !showResetPassword">
-                                <i class="bi @(showResetPassword ? "bi-eye-slash" : "bi-eye")"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="mb-1">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <label class="form-label fw-bold small mb-0">@L["Users.ConfirmWinPwdLabel"] <span class="text-danger">*</span></label>
-                            @if (!string.IsNullOrEmpty(newResetPassword) || !string.IsNullOrEmpty(confirmResetPassword))
-                            {
-                                @if (IsResetPasswordValid)
-                                {
-                                    <span class="text-success small fw-bold d-inline-flex align-items-center gap-1" style="font-size: 0.75rem;">
-                                        <i class="bi bi-check-circle-fill"></i>
-                                        <span>@L["Settings.PwdMatch"]</span>
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="text-danger small fw-bold d-inline-flex align-items-center gap-1" style="font-size: 0.75rem;">
-                                        <i class="bi bi-x-circle-fill"></i>
-                                        <span>@L["Settings.PwdMismatch"]</span>
-                                    </span>
-                                }
-                            }
-                        </div>
-                        <input type="@(showResetPassword ? "text" : "password")" class="form-control form-control-sm" @bind="confirmResetPassword" @bind:event="oninput" placeholder="@L["Settings.ConfirmPwdPlaceholder"]" />
-                    </div>
-                </div>
-                <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
-                    <span class="small text-muted">@L["Users.WinPwdImmediateNote"]</span>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isResetPasswordModalOpen = false">@L["Common.Cancel"]</button>
-                        <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitResetPassword" disabled="@(!IsResetPasswordValid)">
-                            <i class="bi bi-check-lg"></i>
-                            <span>@(IsResetPasswordValid ? L["Users.SaveNewWinPwdBtn"] : L["Users.MatchPwdPrompt"])</span>
-                        </button>
-                    </div>
-                </div>
+        <div class="mb-3">
+            <label for="reset-win-pwd" class="form-label-std mb-1">@L["Users.NewWinPwdLabel"] <span class="text-danger">*</span></label>
+            <div class="input-group input-group-sm">
+                <input id="reset-win-pwd" type="@(showResetPassword ? "text" : "password")" class="form-control" @bind="newResetPassword" @bind:event="oninput" placeholder="@L["Users.NewWinPwdPlaceholder"]" autofocus />
+                <button class="btn btn-outline-secondary" type="button"
+                        aria-label="@(showResetPassword ? L["Common.HidePassword"] : L["Common.ShowPassword"])"
+                        aria-pressed="@(showResetPassword ? "true" : "false")"
+                        title="@(showResetPassword ? L["Common.HidePassword"] : L["Common.ShowPassword"])"
+                        @onclick="() => showResetPassword = !showResetPassword">
+                    <i class="bi @(showResetPassword ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i>
+                </button>
             </div>
         </div>
-    </div>
-}
+
+        <div class="mb-1">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="reset-win-confirm-pwd" class="form-label-std mb-0">@L["Users.ConfirmWinPwdLabel"] <span class="text-danger">*</span></label>
+                @if (!string.IsNullOrEmpty(newResetPassword) || !string.IsNullOrEmpty(confirmResetPassword))
+                {
+                    @if (IsResetPasswordValid)
+                    {
+                        <span class="text-success-emphasis small fw-bold d-inline-flex align-items-center gap-1">
+                            <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                            <span>@L["Settings.PwdMatch"]</span>
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="text-danger-emphasis small fw-bold d-inline-flex align-items-center gap-1">
+                            <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
+                            <span>@L["Settings.PwdMismatch"]</span>
+                        </span>
+                    }
+                }
+            </div>
+            <input id="reset-win-confirm-pwd" type="@(showResetPassword ? "text" : "password")" class="form-control form-control-sm" @bind="confirmResetPassword" @bind:event="oninput" placeholder="@L["Settings.ConfirmPwdPlaceholder"]" />
+        </div>
+    </ChildContent>
+    <FooterContent>
+        <div class="d-flex justify-content-between align-items-center w-100">
+            <span class="small text-muted">@L["Users.WinPwdImmediateNote"]</span>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isResetPasswordModalOpen = false">@L["Common.Cancel"]</button>
+                <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitResetPassword" disabled="@(!IsResetPasswordValid)">
+                    <i class="bi bi-check-lg" aria-hidden="true"></i>
+                    <span>@(IsResetPasswordValid ? L["Users.SaveNewWinPwdBtn"] : L["Users.MatchPwdPrompt"])</span>
+                </button>
+            </div>
+        </div>
+    </FooterContent>
+</UiModal>
 
 <!-- Modal: Delete User -->
-@if (isDeleteModalOpen && selectedUser != null)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-danger text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-exclamation-triangle-fill"></i>
-                        <span>@L.Get("Users.DeleteModalTitle", selectedUser.Username)</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => isDeleteModalOpen = false"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <p class="mb-3">@L.Get("Users.DeleteModalQuestion", selectedUser.Username)</p>
-                    <div class="form-check p-3 bg-danger-subtle rounded border border-danger-subtle">
-                        <input class="form-check-input ms-0 me-2" type="checkbox" id="delFilesCheck" @bind="deleteUserFiles" />
-                        <label class="form-check-label text-danger fw-bold small" for="delFilesCheck">
-                            @L.Get("Users.DeleteFilesCheckbox", string.IsNullOrEmpty(selectedUser.HomeDirectory) ? $"{SshManager.SftpRoot}\\{selectedUser.Username}" : selectedUser.HomeDirectory)
-                        </label>
-                    </div>
-                </div>
-                <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isDeleteModalOpen = false">@L["Common.Cancel"]</button>
-                    <button type="button" class="btn btn-danger btn-sm px-3" @onclick="SubmitDeleteUser">
-                        <i class="bi bi-trash3"></i>
-                        <span>@(deleteUserFiles ? L["Users.DeleteAccountAndFilesBtn"] : L["Users.DeleteAccountOnlyBtn"])</span>
-                    </button>
-                </div>
+<UiModal IsOpen="@(isDeleteModalOpen && selectedUser != null)"
+         Title="@(selectedUser != null ? L.Get("Users.DeleteModalTitle", selectedUser.Username) : "")"
+         IconClass="bi-exclamation-triangle-fill"
+         IconVariantClass="bg-danger-subtle text-danger-emphasis"
+         SizeClass="modal-md"
+         OnClose="() => isDeleteModalOpen = false">
+    <ChildContent>
+        @if (selectedUser != null)
+        {
+            <p class="mb-3">@L.Get("Users.DeleteModalQuestion", selectedUser.Username)</p>
+            <div class="form-check p-3 bg-danger-subtle rounded border border-danger-subtle">
+                <input class="form-check-input ms-0 me-2" type="checkbox" id="delFilesCheck" @bind="deleteUserFiles" />
+                <label class="form-check-label text-danger-emphasis fw-bold small" for="delFilesCheck">
+                    @L.Get("Users.DeleteFilesCheckbox", string.IsNullOrEmpty(selectedUser.HomeDirectory) ? $"{SshManager.SftpRoot}\\{selectedUser.Username}" : selectedUser.HomeDirectory)
+                </label>
             </div>
-        </div>
-    </div>
-}
+        }
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isDeleteModalOpen = false">@L["Common.Cancel"]</button>
+        <button type="button" class="btn btn-danger btn-sm px-3" @onclick="SubmitDeleteUser">
+            <i class="bi bi-trash3" aria-hidden="true"></i>
+            <span>@(deleteUserFiles ? L["Users.DeleteAccountAndFilesBtn"] : L["Users.DeleteAccountOnlyBtn"])</span>
+        </button>
+    </FooterContent>
+</UiModal>
 
 <!-- Shared Folder Browser Modal -->
 <FolderPickerModal IsOpen="isFolderPickerOpen"
@@ -1552,11 +1523,13 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
 @code {
     private List<SftpUser>? users;
     private List<SftpGroup> availableGroups = new();
+    private bool isLoading = true;
 
     private string searchTerm = "";
     private string accountTypeFilter = "";
     private string statusFilter = "";
     private string groupFilter = "";
+    private CancellationTokenSource? _searchDebounceCts;
 
     private string? alertMessage;
     private bool isAlertSuccess;
@@ -1582,19 +1555,19 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
     private UpdateUserRequest? editUserRequest;
     private bool useCustomRootEdit;
 
-    // Group Searchable Dropdown state (shared between Create & Edit User modals)
+    // Group Searchable Dropdown state
     private string groupSearchTerm = "";
     private bool isGroupDropdownOpen = true;
 
     // Folder Picker state
     private bool isFolderPickerOpen;
-    private string pickerTarget = ""; // "create" or "edit"
+    private string pickerTarget = "";
     private string pickerCurrentPath = "";
 
     // Key Manager state
     private bool isKeyModalOpen;
     private SftpUser? selectedUser;
-    private string activeKeyTab = "list"; // "list", "generate", "paste"
+    private string activeKeyTab = "list";
 
     // Paste Key
     private string newRawKey = "";
@@ -1628,7 +1601,7 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
     private bool isDeleteModalOpen;
     private bool deleteUserFiles;
 
-    // Storage cache (thread-safe ConcurrentDictionary to prevent race conditions during background calculation)
+    // Storage cache
     private ConcurrentDictionary<string, long> userStorageMap = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _storageCts;
 
@@ -1640,10 +1613,30 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
 
     private void ClearFilters()
     {
+        _searchDebounceCts?.Cancel();
         searchTerm = "";
         accountTypeFilter = "";
         statusFilter = "";
         groupFilter = "";
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? string.Empty;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+
+        try
+        {
+            await Task.Delay(200, token);
+            searchTerm = value;
+        }
+        catch (OperationCanceledException)
+        {
+            // Debounced
+        }
     }
 
     protected override async Task OnInitializedAsync()
@@ -1655,13 +1648,21 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
     private async Task LoadData()
     {
         if (!SessionState.EnsureAuthenticated()) return;
-        users = await UserService.GetAllUsersAsync();
-        availableGroups = await GroupService.GetAllGroupsAsync();
+        isLoading = true;
+        try
+        {
+            users = await UserService.GetAllUsersAsync();
+            availableGroups = await GroupService.GetAllGroupsAsync();
 
-        _storageCts?.Cancel();
-        _storageCts?.Dispose();
-        _storageCts = new CancellationTokenSource();
-        _ = LoadUserStorageAsync(users, _storageCts.Token);
+            _storageCts?.Cancel();
+            _storageCts?.Dispose();
+            _storageCts = new CancellationTokenSource();
+            _ = LoadUserStorageAsync(users, _storageCts.Token);
+        }
+        finally
+        {
+            isLoading = false;
+        }
     }
 
     private async Task LoadUserStorageAsync(List<SftpUser> userList, CancellationToken cancellationToken)
@@ -1693,6 +1694,8 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
     public void Dispose()
     {
         L.OnLanguageChanged -= StateHasChanged;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
         _storageCts?.Cancel();
         _storageCts?.Dispose();
     }
@@ -2302,6 +2305,14 @@ $Batch | & sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</pre>
     {
         alertMessage = msg;
         isAlertSuccess = success;
+        if (success)
+        {
+            Toast.ShowSuccess(msg);
+        }
+        else
+        {
+            Toast.ShowError(msg);
+        }
     }
 
     private string FormatBytes(long bytes)

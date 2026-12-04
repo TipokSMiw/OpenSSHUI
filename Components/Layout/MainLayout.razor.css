@@ -1,7 +1,7 @@
 .login-wrapper {
     min-height: 100vh;
-    width: 100vw;
-    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    width: 100%;
+    background: radial-gradient(circle at top left, #eff6ff 0%, #f8fafc 45%, #e2e8f0 100%);
     padding: 1.5rem;
 }
 
@@ -9,6 +9,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    min-height: 100vh;
 }
 
 main {
@@ -21,13 +22,25 @@ main {
     border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(15, 23, 42, 0.5);
+    backdrop-filter: blur(2px);
+    z-index: 1040;
+}
+
 .top-row {
     background-color: #ffffff;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--border-hairline);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     justify-content: space-between;
-    height: 3.5rem;
+    min-height: 3.5rem;
     display: flex;
     align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
 }
 
     .top-row ::deep a, .top-row ::deep .btn-link {
@@ -35,17 +48,25 @@ main {
         text-decoration: none;
     }
 
-    .top-row ::deep a:hover, .top-row ::deep .btn-link:hover {
-        text-decoration: underline;
+@media (max-width: 767.98px) {
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 270px;
+        z-index: 1050;
+        transform: translateX(-100%);
+        transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
     }
 
-@media (max-width: 640.98px) {
-    .top-row {
-        justify-content: space-between;
+    .sidebar.open {
+        transform: translateX(0);
+        box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.3);
     }
 }
 
-@media (min-width: 641px) {
+@media (min-width: 768px) {
     .page {
         flex-direction: row;
     }
@@ -56,12 +77,6 @@ main {
         position: sticky;
         top: 0;
         flex-shrink: 0;
-    }
-
-    .top-row {
-        position: sticky;
-        top: 0;
-        z-index: 10;
     }
 
     .top-row, article {

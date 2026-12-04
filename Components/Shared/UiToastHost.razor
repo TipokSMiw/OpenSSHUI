@@ -1,0 +1,104 @@
+@inject IToastService ToastService
+@inject ILocalizationService L
+@implements IDisposable
+
+<div class="ui-toast-host" aria-live="polite" aria-atomic="true">
+    @foreach (var toast in ToastService.Toasts)
+    {
+        <div class="ui-toast @GetToastCssClass(toast.Level)" role="status">
+            <i class="bi @GetToastIcon(toast.Level) fs-6 mt-0.5 flex-shrink-0" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">@toast.Message</div>
+            <button type="button"
+                    class="btn-close flex-shrink-0"
+                    style="font-size: 0.7rem;"
+                    aria-label="@L["Common.Close"]"
+                    @onclick="() => DismissToast(toast.Id)"></button>
+        </div>
+    }
+</div>
+
+@code {
+    private readonly Dictionary<Guid, CancellationTokenSource> _timers = new();
+
+    protected override void OnInitialized()
+    {
+        ToastService.OnChange += HandleToastsChanged;
+        L.OnLanguageChanged += HandleLanguageChanged;
+    }
+
+    private void HandleLanguageChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void HandleToastsChanged()
+    {
+        var activeIds = ToastService.Toasts.Select(t => t.Id).ToHashSet();
+
+        foreach (var existingId in _timers.Keys.Where(id => !activeIds.Contains(id)).ToList())
+        {
+            if (_timers.Remove(existingId, out var oldCts))
+            {
+                oldCts.Cancel();
+                oldCts.Dispose();
+            }
+        }
+
+        foreach (var toast in ToastService.Toasts)
+        {
+            if (!_timers.ContainsKey(toast.Id))
+            {
+                var cts = new CancellationTokenSource();
+                _timers[toast.Id] = cts;
+                var delayMs = toast.Level is ToastLevel.Danger or ToastLevel.Warning ? 6000 : 4000;
+                _ = ScheduleAutoDismissAsync(toast.Id, delayMs, cts.Token);
+            }
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ScheduleAutoDismissAsync(Guid id, int delayMs, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(delayMs, token);
+            if (!token.IsCancellationRequested)
+            {
+                await InvokeAsync(() => ToastService.Dismiss(id));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Dismissed manually or disposed
+        }
+    }
+
+    private void DismissToast(Guid id) => ToastService.Dismiss(id);
+
+    private static string GetToastCssClass(ToastLevel level) => level switch
+    {
+        ToastLevel.Success => "ui-toast-success",
+        ToastLevel.Danger => "ui-toast-danger",
+        ToastLevel.Warning => "ui-toast-warning",
+        _ => "ui-toast-info"
+    };
+
+    private static string GetToastIcon(ToastLevel level) => level switch
+    {
+        ToastLevel.Success => "bi-check-circle-fill text-success-emphasis",
+        ToastLevel.Danger => "bi-exclamation-triangle-fill text-danger-emphasis",
+        ToastLevel.Warning => "bi-exclamation-circle-fill text-warning-emphasis",
+        _ => "bi-info-circle-fill text-primary-emphasis"
+    };
+
+    public void Dispose()
+    {
+        ToastService.OnChange -= HandleToastsChanged;
+        L.OnLanguageChanged -= HandleLanguageChanged;
+
+        foreach (var cts in _timers.Values)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+        _timers.Clear();
+    }
+}

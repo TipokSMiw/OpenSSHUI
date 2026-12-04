@@ -2,74 +2,74 @@
 @inject ILocalizationService L
 @implements IDisposable
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand d-inline-flex align-items-center gap-2 fw-bold" href="">
-            <i class="bi bi-shield-lock-fill text-primary fs-4"></i>
-            <span>OpensshUI Admin</span>
-        </a>
-    </div>
+<div class="sidebar-brand px-3 d-flex align-items-center justify-content-between">
+    <a class="navbar-brand d-inline-flex align-items-center gap-2 fw-bold text-white text-decoration-none" href="">
+        <i class="bi bi-shield-lock-fill text-primary fs-4" aria-hidden="true"></i>
+        <span>OpensshUI Admin</span>
+    </a>
+    <button type="button"
+            class="btn-close btn-close-white d-md-none"
+            aria-label="@L["Common.Close"]"
+            @onclick="HandleNavigate"></button>
 </div>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" @bind="isMobileMenuOpen" />
-
-<div class="nav-scrollable" @onclick="CloseMobileMenu">
-    <nav class="flex-column py-2">
+<div class="nav-scrollable">
+    <nav id="primary-nav" class="flex-column py-2">
         <div class="nav-section-title px-3">@L["Nav.SectionOverview"]</div>
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <i class="bi bi-speedometer2"></i>
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="HandleNavigate">
+                <i class="bi bi-speedometer2" aria-hidden="true"></i>
                 <span>@L["Nav.Dashboard"]</span>
             </NavLink>
         </div>
 
         <div class="nav-section-title px-3 mt-3">@L["Nav.SectionAccess"]</div>
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="users">
-                <i class="bi bi-people-fill"></i>
+            <NavLink class="nav-link" href="users" @onclick="HandleNavigate">
+                <i class="bi bi-people-fill" aria-hidden="true"></i>
                 <span>@L["Nav.Users"]</span>
             </NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="groups">
-                <i class="bi bi-collection-fill"></i>
+            <NavLink class="nav-link" href="groups" @onclick="HandleNavigate">
+                <i class="bi bi-collection-fill" aria-hidden="true"></i>
                 <span>@L["Nav.Groups"]</span>
             </NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="files">
-                <i class="bi bi-folder2-open"></i>
+            <NavLink class="nav-link" href="files" @onclick="HandleNavigate">
+                <i class="bi bi-folder2-open" aria-hidden="true"></i>
                 <span>@L["Nav.Files"]</span>
             </NavLink>
         </div>
 
         <div class="nav-section-title px-3 mt-3">@L["Nav.SectionSystem"]</div>
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="service">
-                <i class="bi bi-hdd-network-fill"></i>
+            <NavLink class="nav-link" href="service" @onclick="HandleNavigate">
+                <i class="bi bi-hdd-network-fill" aria-hidden="true"></i>
                 <span>@L["Nav.Service"]</span>
             </NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="sessions">
-                <i class="bi bi-diagram-2-fill"></i>
+            <NavLink class="nav-link" href="sessions" @onclick="HandleNavigate">
+                <i class="bi bi-diagram-2-fill" aria-hidden="true"></i>
                 <span>@L["Nav.Sessions"]</span>
             </NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="ssh-logs">
-                <i class="bi bi-terminal-split"></i>
+            <NavLink class="nav-link" href="ssh-logs" @onclick="HandleNavigate">
+                <i class="bi bi-terminal-split" aria-hidden="true"></i>
                 <span>@L["Nav.SshLogs"]</span>
             </NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="audit">
-                <i class="bi bi-journal-text"></i>
+            <NavLink class="nav-link" href="audit" @onclick="HandleNavigate">
+                <i class="bi bi-journal-text" aria-hidden="true"></i>
                 <span>@L["Nav.AuditLogs"]</span>
             </NavLink>
         </div>
@@ -77,15 +77,15 @@
         @if (SessionState.CanManageSystem)
         {
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="web-admins">
-                    <i class="bi bi-person-badge-fill"></i>
+                <NavLink class="nav-link" href="web-admins" @onclick="HandleNavigate">
+                    <i class="bi bi-person-badge-fill" aria-hidden="true"></i>
                     <span>@L["Nav.WebAdmins"]</span>
                 </NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="settings">
-                    <i class="bi bi-gear-fill"></i>
+                <NavLink class="nav-link" href="settings" @onclick="HandleNavigate">
+                    <i class="bi bi-gear-fill" aria-hidden="true"></i>
                     <span>@L["Nav.Settings"]</span>
                 </NavLink>
             </div>
@@ -94,9 +94,9 @@
 </div>
 
 @code {
-    private bool isMobileMenuOpen;
+    [Parameter] public EventCallback OnNavigate { get; set; }
 
-    private void CloseMobileMenu() => isMobileMenuOpen = false;
+    private Task HandleNavigate() => OnNavigate.HasDelegate ? OnNavigate.InvokeAsync() : Task.CompletedTask;
 
     protected override void OnInitialized()
     {

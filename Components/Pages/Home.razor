@@ -9,6 +9,7 @@
 @inject UserSessionState SessionState
 @inject NavigationManager Navigation
 @inject ILocalizationService L
+@inject IToastService Toast
 @implements IDisposable
 
 <PageTitle>SFTP Dashboard - OpensshUI</PageTitle>
@@ -17,19 +18,19 @@
     <!-- Standardized Page Header -->
     <div class="page-header">
         <div>
-            <h3 class="page-title">
-                <i class="bi bi-speedometer2 text-primary"></i>
+            <h1 class="page-title">
+                <i class="bi bi-speedometer2 text-primary" aria-hidden="true"></i>
                 <span>@L["Home.Title"]</span>
-            </h3>
+            </h1>
             <p class="text-muted small mb-0">@L["Home.Subtitle"]</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadDashboardData">
-                <i class="bi bi-arrow-clockwise"></i>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadDashboardData" disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise @(isLoading ? "spin-icon" : "")" aria-hidden="true"></i>
                 <span>@L["Home.RefreshBtn"]</span>
             </button>
-            <button class="btn btn-primary btn-sm" @onclick='() => Navigation.NavigateTo("users")'>
-                <i class="bi bi-person-plus-fill"></i>
+            <button type="button" class="btn btn-primary btn-sm" @onclick='() => Navigation.NavigateTo("users")'>
+                <i class="bi bi-person-plus-fill" aria-hidden="true"></i>
                 <span>@L["Home.ManageUsersBtn"]</span>
             </button>
         </div>
@@ -38,117 +39,104 @@
     @if (!string.IsNullOrEmpty(statusMessage))
     {
         <div class="alert alert-info alert-dismissible fade show py-2 small d-flex align-items-center gap-2" role="alert">
-            <i class="bi bi-info-circle-fill flex-shrink-0"></i>
+            <i class="bi bi-info-circle-fill flex-shrink-0" aria-hidden="true"></i>
             <div>@statusMessage</div>
-            <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+            <button type="button" class="btn-close" aria-label="@L["Common.Close"]" @onclick="() => statusMessage = null"></button>
         </div>
     }
 
-    <!-- Stat Cards -->
-    <div class="row g-3 mb-4">
-        <div class="col-xl col-md-4 col-sm-6">
-            <div class="card border-0 shadow-sm rounded-3 h-100" role="button" @onclick='() => Navigation.NavigateTo("users")'>
-                <div class="card-body d-flex align-items-center gap-3">
-                    <div class="bg-primary-subtle text-primary p-3 rounded-circle d-inline-flex align-items-center justify-content-center">
-                        <i class="bi bi-people-fill fs-3"></i>
-                    </div>
-                    <div>
-                        <div class="text-muted small fw-semibold">SFTP Users</div>
-                        <h3 class="fw-bold mb-0">@usersCount</h3>
-                        <small class="text-success d-inline-flex align-items-center gap-1">
-                            <i class="bi bi-check-circle-fill"></i>
-                            <span>@L.Get("Home.ActiveAccounts", activeUsersCount)</span>
-                        </small>
-                    </div>
+    <!-- Stat Cards (Responsive Auto-Fit KPI Grid) -->
+    <div class="kpi-grid mb-4">
+        <a href="users" class="stat-card-link">
+            <div class="stat-icon-box bg-primary-subtle text-primary-emphasis" aria-hidden="true">
+                <i class="bi bi-people-fill"></i>
+            </div>
+            <div class="min-w-0">
+                <div class="stat-label">SFTP Users</div>
+                <div class="stat-value tabular-nums">@usersCount</div>
+                <div class="stat-meta text-success-emphasis d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                    <span>@L.Get("Home.ActiveAccounts", activeUsersCount)</span>
                 </div>
             </div>
-        </div>
+        </a>
 
-        <div class="col-xl col-md-4 col-sm-6">
-            <div class="card border-0 shadow-sm rounded-3 h-100" role="button" @onclick='() => Navigation.NavigateTo("users")'>
-                <div class="card-body d-flex align-items-center gap-3">
-                    <div class="bg-warning-subtle text-warning-emphasis p-3 rounded-circle d-inline-flex align-items-center justify-content-center">
-                        <i class="bi bi-key-fill fs-3"></i>
-                    </div>
-                    <div>
-                        <div class="text-muted small fw-semibold">SSH Public Keys</div>
-                        <h3 class="fw-bold mb-0">@keysCount</h3>
-                        <small class="text-muted font-monospace">C:\ProgramData\ssh\keys</small>
-                    </div>
-                </div>
+        <a href="users" class="stat-card-link">
+            <div class="stat-icon-box bg-warning-subtle text-warning-emphasis" aria-hidden="true">
+                <i class="bi bi-key-fill"></i>
             </div>
-        </div>
+            <div class="min-w-0">
+                <div class="stat-label">SSH Public Keys</div>
+                <div class="stat-value tabular-nums">@keysCount</div>
+                <div class="stat-meta text-muted font-monospace text-truncate">C:\ProgramData\ssh\keys</div>
+            </div>
+        </a>
 
-        <div class="col-xl col-md-4 col-sm-6">
-            <div class="card border-0 shadow-sm rounded-3 h-100" role="button" @onclick='() => Navigation.NavigateTo("files")'>
-                <div class="card-body d-flex align-items-center gap-3">
-                    <div class="bg-info-subtle text-info-emphasis p-3 rounded-circle d-inline-flex align-items-center justify-content-center">
-                        <i class="bi bi-hdd-fill fs-3"></i>
-                    </div>
-                    <div>
-                        <div class="text-muted small fw-semibold">Storage Usage</div>
-                        <h4 class="fw-bold mb-0">@FormatBytes(totalStorageBytes)</h4>
-                        <small class="text-muted font-monospace text-truncate d-block" style="max-width: 170px;" title="SFTP Root: @SshManager.SftpRoot">@SshManager.SftpRoot</small>
-                    </div>
-                </div>
+        <a href="files" class="stat-card-link">
+            <div class="stat-icon-box bg-info-subtle text-info-emphasis" aria-hidden="true">
+                <i class="bi bi-hdd-fill"></i>
             </div>
-        </div>
+            <div class="min-w-0">
+                <div class="stat-label">Storage Usage</div>
+                @if (isCalculatingStorage)
+                {
+                    <div class="skeleton-line my-1" style="width: 5.5rem; height: 1.5rem;" aria-label="@L["Common.Calculating"]"></div>
+                }
+                else
+                {
+                    <div class="stat-value tabular-nums">@FormatBytes(totalStorageBytes)</div>
+                }
+                <div class="stat-meta text-muted font-monospace text-truncate" title="SFTP Root: @SshManager.SftpRoot">@SshManager.SftpRoot</div>
+            </div>
+        </a>
 
-        <div class="col-xl col-md-6 col-sm-6">
-            <div class="card border-0 shadow-sm rounded-3 h-100" role="button" @onclick='() => Navigation.NavigateTo("sessions")'>
-                <div class="card-body d-flex align-items-center gap-3">
-                    <div class="@(activeSessionsCount > 0 ? "bg-success-subtle text-success" : "bg-light text-muted") p-3 rounded-circle d-inline-flex align-items-center justify-content-center">
-                        <i class="bi bi-diagram-2-fill fs-3"></i>
-                    </div>
-                    <div>
-                        <div class="text-muted small fw-semibold">Active Sessions</div>
-                        <h4 class="fw-bold mb-0">@activeSessionsCount</h4>
-                        <small class="@(activeSessionsCount > 0 ? "text-success" : "text-muted") d-inline-flex align-items-center gap-1">
-                            <i class="bi @(activeSessionsCount > 0 ? "bi-broadcast" : "bi-dash-circle")"></i>
-                            <span>@(activeSessionsCount > 0 ? L["Home.LiveConnections"] : L["Home.NoConnections"])</span>
-                        </small>
-                    </div>
+        <a href="sessions" class="stat-card-link">
+            <div class="stat-icon-box @(activeSessionsCount > 0 ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis")" aria-hidden="true">
+                <i class="bi bi-diagram-2-fill"></i>
+            </div>
+            <div class="min-w-0">
+                <div class="stat-label">Active Sessions</div>
+                <div class="stat-value tabular-nums">@activeSessionsCount</div>
+                <div class="stat-meta @(activeSessionsCount > 0 ? "text-success-emphasis" : "text-muted") d-inline-flex align-items-center gap-1">
+                    <i class="bi @(activeSessionsCount > 0 ? "bi-broadcast" : "bi-dash-circle")" aria-hidden="true"></i>
+                    <span>@(activeSessionsCount > 0 ? L["Home.LiveConnections"] : L["Home.NoConnections"])</span>
                 </div>
             </div>
-        </div>
+        </a>
 
-        <div class="col-xl col-md-6 col-sm-12">
-            <div class="card border-0 shadow-sm rounded-3 h-100" role="button" @onclick='() => Navigation.NavigateTo("service")'>
-                <div class="card-body d-flex align-items-center gap-3">
-                    <div class="@(serviceStatus?.Status == "Running" ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger") p-3 rounded-circle d-inline-flex align-items-center justify-content-center">
-                        <i class="bi bi-shield-check fs-3"></i>
-                    </div>
-                    <div>
-                        <div class="text-muted small fw-semibold">OpenSSH Service</div>
-                        <h4 class="fw-bold mb-0">@(serviceStatus?.Status ?? "Unknown")</h4>
-                        <small class="@(serviceStatus?.HasZeroConfigBlock == true ? "text-success" : "text-danger") d-inline-flex align-items-center gap-1">
-                            <i class="bi @(serviceStatus?.HasZeroConfigBlock == true ? "bi-lightning-charge-fill" : "bi-exclamation-circle-fill")"></i>
-                            <span>@(serviceStatus?.HasZeroConfigBlock == true ? L["Home.ZeroConfigReady"] : L["Home.ZeroConfigNotInstalled"])</span>
-                        </small>
-                    </div>
+        <a href="service" class="stat-card-link">
+            <div class="stat-icon-box @(serviceStatus?.Status == "Running" ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis")" aria-hidden="true">
+                <i class="bi bi-shield-check"></i>
+            </div>
+            <div class="min-w-0">
+                <div class="stat-label">OpenSSH Service</div>
+                <div class="stat-value">@(serviceStatus?.Status ?? "Unknown")</div>
+                <div class="stat-meta @(serviceStatus?.HasZeroConfigBlock == true ? "text-success-emphasis" : "text-danger-emphasis") d-inline-flex align-items-center gap-1">
+                    <i class="bi @(serviceStatus?.HasZeroConfigBlock == true ? "bi-lightning-charge-fill" : "bi-exclamation-circle-fill")" aria-hidden="true"></i>
+                    <span>@(serviceStatus?.HasZeroConfigBlock == true ? L["Home.ZeroConfigReady"] : L["Home.ZeroConfigNotInstalled"])</span>
                 </div>
             </div>
-        </div>
+        </a>
     </div>
 
     <!-- Zero-Config Setup Alert (if not installed) -->
     @if (serviceStatus != null && !serviceStatus.HasZeroConfigBlock)
     {
-        <div class="card border-warning bg-warning-subtle mb-4 shadow-sm">
+        <div class="card border-warning bg-warning-subtle mb-4">
             <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
                 <div class="d-flex align-items-center gap-3">
-                    <i class="bi bi-exclamation-triangle-fill text-warning fs-2"></i>
+                    <i class="bi bi-exclamation-triangle-fill text-warning-emphasis fs-2" aria-hidden="true"></i>
                     <div>
-                        <h6 class="fw-bold text-dark mb-1">@L["Home.ZeroConfigAlertTitle"]</h6>
-                        <p class="small text-muted mb-0">
+                        <h2 class="h6 fw-bold text-dark mb-1">@L["Home.ZeroConfigAlertTitle"]</h2>
+                        <p class="small text-secondary mb-0">
                             @L.Get("Home.ZeroConfigAlertDesc", serviceStatus.ConfigPath)
                         </p>
                     </div>
                 </div>
                 @if (SessionState.CanManageSystem)
                 {
-                    <button class="btn btn-warning fw-bold text-dark" @onclick="InstallZeroConfig">
-                        <i class="bi bi-lightning-charge-fill"></i>
+                    <button type="button" class="btn btn-warning fw-bold text-dark" @onclick="InstallZeroConfig">
+                        <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>
                         <span>@L["Home.InstallZeroConfigBtn"]</span>
                     </button>
                 }
@@ -159,100 +147,101 @@
     <!-- Quick Actions & Recent Audits -->
     <div class="row g-4">
         <div class="col-lg-4">
-            <div class="card border-0 shadow-sm rounded-3 h-100">
-                <div class="card-header bg-white border-bottom pt-3 pb-2">
-                    <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                        <i class="bi bi-grid-1x2-fill text-primary"></i>
+            <div class="card h-100">
+                <div class="card-header bg-white pt-3 pb-2">
+                    <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-grid-1x2-fill text-primary" aria-hidden="true"></i>
                         <span>@L["Home.QuickActions"]</span>
-                    </h6>
+                    </h2>
                 </div>
                 <div class="card-body d-flex flex-column gap-2">
-                    <button class="quick-action-card text-start" @onclick='() => Navigation.NavigateTo("users")'>
+                    <a class="quick-action-card text-start" href="users">
                         <div class="d-flex align-items-center gap-2.5">
-                            <i class="bi bi-people-fill text-primary fs-5"></i>
+                            <i class="bi bi-people-fill text-primary fs-5" aria-hidden="true"></i>
                             <div>
                                 <div class="fw-bold small">@L["Home.QuickUsersTitle"]</div>
-                                <small class="text-muted d-block" style="font-size: 0.75rem;">@L["Home.QuickUsersDesc"]</small>
+                                <small class="text-muted d-block">@L["Home.QuickUsersDesc"]</small>
                             </div>
                         </div>
-                        <i class="bi bi-chevron-right text-muted"></i>
-                    </button>
+                        <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+                    </a>
 
-                    <button class="quick-action-card text-start" @onclick='() => Navigation.NavigateTo("groups")'>
+                    <a class="quick-action-card text-start" href="groups">
                         <div class="d-flex align-items-center gap-2.5">
-                            <i class="bi bi-collection-fill text-primary fs-5"></i>
+                            <i class="bi bi-collection-fill text-primary fs-5" aria-hidden="true"></i>
                             <div>
                                 <div class="fw-bold small">@L["Home.QuickGroupsTitle"]</div>
-                                <small class="text-muted d-block" style="font-size: 0.75rem;">@L["Home.QuickGroupsDesc"]</small>
+                                <small class="text-muted d-block">@L["Home.QuickGroupsDesc"]</small>
                             </div>
                         </div>
-                        <i class="bi bi-chevron-right text-muted"></i>
-                    </button>
+                        <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+                    </a>
 
-                    <button class="quick-action-card text-start" @onclick='() => Navigation.NavigateTo("files")'>
+                    <a class="quick-action-card text-start" href="files">
                         <div class="d-flex align-items-center gap-2.5">
-                            <i class="bi bi-folder2-open text-primary fs-5"></i>
+                            <i class="bi bi-folder2-open text-primary fs-5" aria-hidden="true"></i>
                             <div>
                                 <div class="fw-bold small">@L["Home.QuickFilesTitle"]</div>
-                                <small class="text-muted d-block" style="font-size: 0.75rem;">@L["Home.QuickFilesDesc"]</small>
+                                <small class="text-muted d-block">@L["Home.QuickFilesDesc"]</small>
                             </div>
                         </div>
-                        <i class="bi bi-chevron-right text-muted"></i>
-                    </button>
+                        <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+                    </a>
 
-                    <button class="quick-action-card text-start" @onclick='() => Navigation.NavigateTo("service")'>
+                    <a class="quick-action-card text-start" href="service">
                         <div class="d-flex align-items-center gap-2.5">
-                            <i class="bi bi-hdd-network-fill text-primary fs-5"></i>
+                            <i class="bi bi-hdd-network-fill text-primary fs-5" aria-hidden="true"></i>
                             <div>
                                 <div class="fw-bold small">@L["Home.QuickServiceTitle"]</div>
-                                <small class="text-muted d-block" style="font-size: 0.75rem;">@L["Home.QuickServiceDesc"]</small>
+                                <small class="text-muted d-block">@L["Home.QuickServiceDesc"]</small>
                             </div>
                         </div>
-                        <i class="bi bi-chevron-right text-muted"></i>
-                    </button>
+                        <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+                    </a>
 
                     @if (SessionState.CanManageSystem)
                     {
-                        <button class="quick-action-card text-start" @onclick='() => Navigation.NavigateTo("settings")'>
+                        <a class="quick-action-card text-start" href="settings">
                             <div class="d-flex align-items-center gap-2.5">
-                                <i class="bi bi-gear-fill text-primary fs-5"></i>
+                                <i class="bi bi-gear-fill text-primary fs-5" aria-hidden="true"></i>
                                 <div>
                                     <div class="fw-bold small">@L["Home.QuickSettingsTitle"]</div>
-                                    <small class="text-muted d-block" style="font-size: 0.75rem;">@L["Home.QuickSettingsDesc"]</small>
+                                    <small class="text-muted d-block">@L["Home.QuickSettingsDesc"]</small>
                                 </div>
                             </div>
-                            <i class="bi bi-chevron-right text-muted"></i>
-                        </button>
+                            <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+                        </a>
                     }
                 </div>
             </div>
         </div>
 
         <div class="col-lg-8">
-            <div class="card border-0 shadow-sm rounded-3 h-100">
-                <div class="card-header bg-white border-bottom pt-3 pb-2 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
-                        <i class="bi bi-clock-history text-primary"></i>
+            <div class="card h-100">
+                <div class="card-header bg-white pt-3 pb-2 d-flex justify-content-between align-items-center">
+                    <h2 class="h6 fw-bold mb-0 d-flex align-items-center gap-2">
+                        <i class="bi bi-clock-history text-primary" aria-hidden="true"></i>
                         <span>@L["Home.RecentAudits"]</span>
-                    </h6>
-                    <button class="btn btn-outline-primary btn-sm py-0.5 px-2" @onclick='() => Navigation.NavigateTo("audit")'>
+                    </h2>
+                    <a class="btn btn-outline-primary btn-sm py-0.5 px-2" href="audit">
                         <span>@L["Home.ViewAll"]</span>
-                        <i class="bi bi-arrow-right"></i>
-                    </button>
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
                 </div>
                 <div class="card-body p-0">
-                    @if (recentLogs == null || recentLogs.Count == 0)
+                    @if (isLoading && recentLogs == null)
                     {
-                        <div class="text-center text-muted py-5">
-                            <i class="bi bi-inbox fs-2 d-block mb-2"></i>
-                            <p class="small mb-0">@L["Home.NoAudits"]</p>
-                        </div>
+                        <UiTableSkeleton Rows="5" Columns="5" AriaLabel="@L["Audit.Loading"]" />
+                    }
+                    else if (recentLogs == null || recentLogs.Count == 0)
+                    {
+                        <UiEmptyState IconClass="bi-inbox" Title="@L["Home.NoAudits"]" />
                     }
                     else
                     {
                         <div class="table-responsive">
-                            <table class="table table-hover align-middle mb-0 small">
-                                <thead class="table-light">
+                            <table class="table ui-table table-hover align-middle mb-0 small">
+                                <thead>
                                     <tr>
                                         <th class="ps-3">@L["Home.ColTime"]</th>
                                         <th>Action</th>
@@ -265,22 +254,22 @@
                                     @foreach (var log in recentLogs)
                                     {
                                         <tr>
-                                            <td class="ps-3 text-nowrap text-muted font-monospace">@log.Timestamp.ToLocalTime().ToString("dd/MM HH:mm:ss")</td>
+                                            <td class="ps-3 text-nowrap text-muted font-monospace tabular-nums">@log.Timestamp.ToLocalTime().ToString("dd/MM HH:mm:ss")</td>
                                             <td><span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle font-monospace">@log.Action</span></td>
                                             <td class="fw-semibold">@log.Operator</td>
                                             <td class="text-truncate" style="max-width: 260px;" title="@log.Details">@log.Details</td>
                                             <td class="pe-3">
                                                 @if (log.IsSuccess)
                                                 {
-                                                    <span class="badge bg-success-subtle text-success border border-success-subtle">
-                                                        <i class="bi bi-check-circle-fill"></i>
+                                                    <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                                                        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
                                                         <span>@L["Home.Success"]</span>
                                                     </span>
                                                 }
                                                 else
                                                 {
-                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                                                        <i class="bi bi-x-circle-fill"></i>
+                                                    <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                                                        <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
                                                         <span>@L["Home.Failed"]</span>
                                                     </span>
                                                 }
@@ -303,6 +292,8 @@
     private int keysCount;
     private int activeSessionsCount;
     private long totalStorageBytes;
+    private bool isLoading = true;
+    private bool isCalculatingStorage = true;
     private ServiceStatusInfo? serviceStatus;
     private List<AuditLog>? recentLogs;
     private string? statusMessage;
@@ -317,6 +308,8 @@
     private async Task LoadDashboardData()
     {
         if (!SessionState.EnsureAuthenticated()) return;
+        isLoading = true;
+        isCalculatingStorage = true;
         try
         {
             var users = await UserService.GetAllUsersAsync();
@@ -350,13 +343,11 @@
                 try
                 {
                     long total = 0;
-                    // 1. Calculate users' storage
                     foreach (var u in users)
                     {
                         token.ThrowIfCancellationRequested();
                         total += await FileBrowser.GetTotalUserStorageBytesAsync(u.Username, token);
                     }
-                    // 2. Calculate groups' shared folder storage
                     foreach (var g in groups)
                     {
                         token.ThrowIfCancellationRequested();
@@ -365,6 +356,7 @@
                     if (!token.IsCancellationRequested)
                     {
                         totalStorageBytes = total;
+                        isCalculatingStorage = false;
                         await InvokeAsync(StateHasChanged);
                     }
                 }
@@ -376,11 +368,24 @@
                 {
                     // Component disposed
                 }
+                catch
+                {
+                    if (!token.IsCancellationRequested)
+                    {
+                        isCalculatingStorage = false;
+                        await InvokeAsync(StateHasChanged);
+                    }
+                }
             }, token);
         }
         catch (Exception ex)
         {
             statusMessage = L.Get("Home.LoadError", ex.Message);
+            isCalculatingStorage = false;
+        }
+        finally
+        {
+            isLoading = false;
         }
     }
 
@@ -396,6 +401,14 @@
         if (!SessionState.CanManageSystem) return;
         var result = await SshManager.ApplyZeroConfigBlockAsync();
         statusMessage = result.Message;
+        if (result.Success)
+        {
+            Toast.ShowSuccess(result.Message);
+        }
+        else
+        {
+            Toast.ShowError(result.Message);
+        }
         await LoadDashboardData();
     }
 

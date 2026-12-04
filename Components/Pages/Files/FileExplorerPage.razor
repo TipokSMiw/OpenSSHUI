@@ -10,6 +10,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @inject ILocalizationService L
+@inject IToastService Toast
 @implements IDisposable
 
 <PageTitle>Web File Explorer - OpensshUI</PageTitle>
@@ -18,18 +19,18 @@
     <!-- Standardized Page Header -->
     <div class="page-header">
         <div>
-            <h3 class="page-title">
-                <i class="bi bi-folder2-open text-primary"></i>
+            <h1 class="page-title">
+                <i class="bi bi-folder2-open text-primary" aria-hidden="true"></i>
                 <span>@L["Files.Title"]</span>
-            </h3>
+            </h1>
             <p class="text-muted small mb-0">@L["Files.Subtitle"]</p>
         </div>
-        <div class="d-flex align-items-center gap-2">
-            <label class="small fw-bold text-secondary mb-0 d-inline-flex align-items-center gap-1">
-                <i class="bi @(IsGroupMode ? "bi-collection-fill text-primary" : "bi-person-badge text-primary")"></i>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <label for="files-target-select" class="small fw-bold text-secondary mb-0 d-inline-flex align-items-center gap-1">
+                <i class="bi @(IsGroupMode ? "bi-collection-fill text-primary" : "bi-person-badge text-primary")" aria-hidden="true"></i>
                 <span>@L["Files.SelectTarget"]</span>
             </label>
-            <select class="form-select form-select-sm" style="min-width: 280px;" value="@SelectedTargetDropdownValue" @onchange="OnTargetChanged">
+            <select id="files-target-select" class="form-select form-select-sm" style="min-width: 260px;" value="@SelectedTargetDropdownValue" @onchange="OnTargetChanged">
                 <option value="">@L["Files.SelectTargetOption"]</option>
                 @if (users != null && users.Count > 0)
                 {
@@ -56,36 +57,36 @@
     @if (!string.IsNullOrEmpty(alertMessage))
     {
         <div class="alert @(isAlertSuccess ? "alert-success" : "alert-danger") alert-dismissible fade show py-2 small d-flex align-items-center gap-2" role="alert">
-            <i class="bi @(isAlertSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") flex-shrink-0"></i>
+            <i class="bi @(isAlertSuccess ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill") flex-shrink-0" aria-hidden="true"></i>
             <div>@alertMessage</div>
-            <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+            <button type="button" class="btn-close" aria-label="@L["Common.Close"]" @onclick="() => alertMessage = null"></button>
         </div>
     }
 
     @if (string.IsNullOrWhiteSpace(CurrentTargetName))
     {
-        <div class="card border-0 shadow-sm rounded-3 text-center py-5">
+        <div class="card">
             <div class="card-body">
-                <i class="bi bi-folder-symlink fs-1 text-muted d-block mb-3"></i>
-                <h5 class="fw-bold">@L["Files.EmptyStateTitle"]</h5>
-                <p class="text-muted small mb-0">@L["Files.EmptyStateDesc"]</p>
+                <UiEmptyState IconClass="bi-folder-symlink"
+                              Title="@L["Files.EmptyStateTitle"]"
+                              Description="@L["Files.EmptyStateDesc"]" />
             </div>
         </div>
     }
     else
     {
-        <div class="card border-0 shadow-sm rounded-3">
+        <div class="card">
             <!-- Toolbar & Breadcrumb -->
-            <div class="card-header bg-white border-bottom p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="card-header bg-white p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <!-- Breadcrumbs & Path Info -->
-                <div class="d-flex flex-column gap-1">
-                    <nav aria-label="breadcrumb">
+                <div class="d-flex flex-column gap-1.5 min-w-0">
+                    <nav aria-label="File path breadcrumb">
                         <ol class="breadcrumb mb-0 align-items-center">
                             <li class="breadcrumb-item">
-                                <a href="#" @onclick:preventDefault="true" class="text-decoration-none fw-bold d-inline-flex align-items-center gap-1" @onclick='() => NavigateToPath("")'>
-                                    <i class="bi @(IsGroupMode ? "bi-collection-fill text-primary" : "bi-house-door-fill text-primary")"></i>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold d-inline-flex align-items-center gap-1" @onclick='() => NavigateToPath("")'>
+                                    <i class="bi @(IsGroupMode ? "bi-collection-fill text-primary" : "bi-house-door-fill text-primary")" aria-hidden="true"></i>
                                     <span>@(IsGroupMode ? L.Get("Files.RootGroup", SelectedGroupName ?? "") : L.Get("Files.RootUser", SelectedUsername ?? "")) (Root)</span>
-                                </a>
+                                </button>
                             </li>
                             @if (!string.IsNullOrEmpty(currentSubPath))
                             {
@@ -104,7 +105,7 @@
                                     else
                                     {
                                         <li class="breadcrumb-item">
-                                            <a href="#" @onclick:preventDefault="true" class="text-decoration-none" @onclick="() => NavigateToPath(target)">@part</a>
+                                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @onclick="() => NavigateToPath(target)">@part</button>
                                         </li>
                                     }
                                 }
@@ -114,32 +115,33 @@
 
                     @if (!string.IsNullOrEmpty(physicalPathOnDisk))
                     {
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="badge @(IsGroupMode ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-info-subtle text-info-emphasis border border-info-subtle")">
-                                <i class="bi @(IsGroupMode ? "bi-collection-fill" : "bi-person-fill") me-1"></i>
-                                @(IsGroupMode ? "Shared Group" : "User Files")
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="badge @(IsGroupMode ? "bg-primary-subtle text-primary-emphasis border border-primary-subtle" : "bg-info-subtle text-info-emphasis border border-info-subtle")">
+                                <i class="bi @(IsGroupMode ? "bi-collection-fill" : "bi-person-fill")" aria-hidden="true"></i>
+                                <span>@(IsGroupMode ? "Shared Group" : "User Files")</span>
                             </span>
-                            <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle font-monospace" title="@L["Files.PhysicalPathTooltip"]">
-                                <i class="bi bi-hdd me-1"></i>@L.Get("Files.PhysicalPathLabel", physicalPathOnDisk)
+                            <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle font-monospace text-wrap text-start" title="@L["Files.PhysicalPathTooltip"]">
+                                <i class="bi bi-hdd" aria-hidden="true"></i>
+                                <span>@L.Get("Files.PhysicalPathLabel", physicalPathOnDisk)</span>
                             </span>
                         </div>
                     }
                 </div>
 
                 <!-- Actions: Refresh, New Folder & Upload -->
-                <div class="d-flex align-items-center gap-2">
-                    <button class="btn btn-sm btn-outline-secondary" title="@L["Files.RefreshTooltip"]" @onclick="LoadDirectoryContents">
-                        <i class="bi bi-arrow-clockwise"></i>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="@L["Files.RefreshTooltip"]" @onclick="LoadDirectoryContents" disabled="@isLoadingFiles">
+                        <i class="bi bi-arrow-clockwise @(isLoadingFiles ? "spin-icon" : "")" aria-hidden="true"></i>
                         <span>@L["Common.Refresh"]</span>
                     </button>
                     @if (SessionState.CanManageSftp)
                     {
-                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewFolderModal">
-                            <i class="bi bi-folder-plus"></i>
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="OpenNewFolderModal">
+                            <i class="bi bi-folder-plus" aria-hidden="true"></i>
                             <span>@L["Files.CreateFolder"]</span>
                         </button>
                         <label class="btn btn-sm btn-primary mb-0" style="cursor: pointer;">
-                            <i class="bi bi-cloud-arrow-up-fill"></i>
+                            <i class="bi bi-cloud-arrow-up-fill" aria-hidden="true"></i>
                             <span>@L["Files.UploadFile"]</span>
                             <InputFile OnChange="HandleFileUpload" class="d-none" multiple />
                         </label>
@@ -151,7 +153,7 @@
             @if (isUploading)
             {
                 <div class="progress rounded-0" style="height: 4px;">
-                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 100%"></div>
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 100%" aria-label="Uploading"></div>
                 </div>
             }
 
@@ -159,30 +161,22 @@
             <div class="card-body p-0">
                 @if (isLoadingFiles)
                 {
-                    <div class="text-center py-5">
-                        <span class="spinner-border spinner-border-sm text-primary"></span>
-                        <p class="text-muted small mt-2 mb-0">@L["Files.LoadingFiles"]</p>
-                    </div>
+                    <UiTableSkeleton Rows="5" Columns="4" AriaLabel="@L["Files.LoadingFiles"]" />
                 }
                 else if (fileItems == null || fileItems.Count == 0)
                 {
-                    <div class="text-center text-muted py-5">
-                        <i class="bi bi-folder2-open fs-1 d-block mb-2"></i>
-                        <p class="mb-0">@L["Files.EmptyDir"]</p>
-                        @if (!string.IsNullOrEmpty(currentSubPath))
-                        {
-                            <button class="btn btn-sm btn-outline-primary mt-3" @onclick="NavigateUp">
-                                <i class="bi bi-arrow-90deg-up"></i>
-                                <span>@L["Files.GoUp"]</span>
-                            </button>
-                        }
-                    </div>
+                    <UiEmptyState IconClass="bi-folder2-open"
+                                  Title="@L["Files.EmptyDir"]"
+                                  ActionText="@(!string.IsNullOrEmpty(currentSubPath) ? L["Files.GoUp"] : null)"
+                                  ActionIconClass="bi-arrow-90deg-up"
+                                  ActionButtonClass="btn-outline-primary"
+                                  OnAction="NavigateUp" />
                 }
                 else
                 {
                     <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light small text-muted">
+                        <table class="table ui-table table-hover align-middle mb-0">
+                            <thead>
                                 <tr>
                                     <th class="ps-3" style="width: 50%;">@L["Files.ColName"]</th>
                                     <th>@L["Files.ColSize"]</th>
@@ -193,12 +187,12 @@
                             <tbody>
                                 @if (!string.IsNullOrEmpty(currentSubPath))
                                 {
-                                    <tr role="button" @onclick="NavigateUp">
+                                    <tr>
                                         <td class="ps-3" colspan="4">
-                                            <div class="d-inline-flex align-items-center gap-2 text-primary fw-semibold">
-                                                <i class="bi bi-arrow-90deg-up"></i>
+                                            <button type="button" class="btn btn-link p-0 text-decoration-none d-inline-flex align-items-center gap-2 text-primary fw-semibold" @onclick="NavigateUp">
+                                                <i class="bi bi-arrow-90deg-up" aria-hidden="true"></i>
                                                 <span>@L["FolderPicker.ParentDir"]</span>
-                                            </div>
+                                            </button>
                                         </td>
                                     </tr>
                                 }
@@ -209,42 +203,45 @@
                                         <td class="ps-3">
                                             @if (item.IsDirectory)
                                             {
-                                                <a href="#" @onclick:preventDefault="true" class="text-decoration-none text-dark fw-bold d-inline-flex align-items-center gap-2" @onclick="() => NavigateToPath(item.RelativePath)">
-                                                    <i class="bi bi-folder-fill text-primary fs-5"></i>
+                                                <button type="button" class="btn btn-link p-0 text-decoration-none text-dark fw-bold d-inline-flex align-items-center gap-2 text-start" @onclick="() => NavigateToPath(item.RelativePath)">
+                                                    <i class="bi bi-folder-fill text-primary fs-5" aria-hidden="true"></i>
                                                     <span>@item.Name</span>
-                                                </a>
+                                                </button>
                                             }
                                             else
                                             {
                                                 <div class="d-inline-flex align-items-center gap-2">
-                                                    <i class="bi @GetFileIcon(item.Extension) fs-5"></i>
+                                                    <i class="bi @GetFileIcon(item.Extension) fs-5" aria-hidden="true"></i>
                                                     <span>@item.Name</span>
                                                 </div>
                                             }
                                         </td>
-                                        <td class="small text-muted font-monospace">
+                                        <td class="small text-muted font-monospace tabular-nums">
                                             @(item.IsDirectory ? "-" : FormatBytes(item.SizeBytes))
                                         </td>
-                                        <td class="small text-muted text-nowrap font-monospace">
+                                        <td class="small text-muted text-nowrap font-monospace tabular-nums">
                                             @item.LastModified.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
                                         </td>
                                         <td class="text-end pe-3">
                                             <div class="action-bar">
                                                 @if (!item.IsDirectory)
                                                 {
-                                                    <button class="btn btn-sm btn-outline-primary" title="@L["Files.DownloadTooltip"]" @onclick="() => DownloadFile(item)">
-                                                        <i class="bi bi-download"></i>
+                                                    <button type="button" class="btn btn-sm btn-outline-primary" title="@L["Files.DownloadTooltip"]" @onclick="() => DownloadFile(item)">
+                                                        <i class="bi bi-download" aria-hidden="true"></i>
                                                         <span>@L["Files.DownloadBtn"]</span>
                                                     </button>
                                                     @if (SessionState.CanManageSftp)
                                                     {
-                                                        <span class="action-divider"></span>
+                                                        <span class="action-divider" aria-hidden="true"></span>
                                                     }
                                                 }
                                                 @if (SessionState.CanManageSftp)
                                                 {
-                                                    <button class="btn btn-sm btn-outline-danger" title="@L["Files.DeleteTooltip"]" @onclick="() => DeleteItem(item)">
-                                                        <i class="bi bi-trash3"></i>
+                                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                                            title="@L["Files.DeleteTooltip"]"
+                                                            aria-label="@($"{L["Common.Delete"]} {item.Name}")"
+                                                            @onclick="() => DeleteItem(item)">
+                                                        <i class="bi bi-trash3" aria-hidden="true"></i>
                                                     </button>
                                                 }
                                             </div>
@@ -261,54 +258,47 @@
 </div>
 
 <!-- Modal: New Folder -->
-@if (isNewFolderModalOpen)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content shadow-lg border-0">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title d-flex align-items-center gap-2">
-                        <i class="bi bi-folder-plus text-primary"></i>
-                        <span>@L["Files.NewFolderModalTitle"]</span>
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => isNewFolderModalOpen = false"></button>
-                </div>
-                <div class="modal-body p-4">
-                    @if (!string.IsNullOrEmpty(newFolderError))
-                    {
-                        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3">
-                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                            <div>@newFolderError</div>
-                        </div>
-                    }
+<UiModal IsOpen="isNewFolderModalOpen"
+         Title="@L["Files.NewFolderModalTitle"]"
+         IconClass="bi-folder-plus"
+         IconVariantClass="bg-primary-subtle text-primary-emphasis"
+         SizeClass="modal-md"
+         OnClose="() => isNewFolderModalOpen = false">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(newFolderError))
+        {
+            <div class="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-3" role="alert">
+                <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                <div>@newFolderError</div>
+            </div>
+        }
 
-                    <div class="effective-preview-box mb-3 py-2 px-3 small">
-                        <div class="text-muted small">@L["Files.NewFolderPreviewLabel"]</div>
-                        <div class="font-monospace fw-bold">
-                            @(string.IsNullOrEmpty(currentSubPath) ? $"/{CurrentTargetName} (Root)" : $"/{CurrentTargetName}/{currentSubPath}")/@(string.IsNullOrWhiteSpace(newFolderName) ? L["Files.NewFolderPlaceholderToken"] : newFolderName.Trim())
-                        </div>
-                    </div>
-
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <label class="form-label small fw-bold mb-0">@L["Files.NewFolderNameLabel"] <span class="text-danger">*</span></label>
-                        <span class="text-muted" style="font-size: 0.75rem;">@L["Files.InvalidCharsHint"]</span>
-                    </div>
-                    <input type="text" class="form-control" @bind="newFolderName" @bind:event="oninput" @onkeyup="HandleNewFolderKeyUp" placeholder="@L["Files.NewFolderPlaceholder"]" autofocus />
-                </div>
-                <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
-                    <span class="small text-muted">@L["Files.EnterToCreate"]</span>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isNewFolderModalOpen = false">@L["Common.Cancel"]</button>
-                        <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitCreateFolder" disabled="@(string.IsNullOrWhiteSpace(newFolderName))">
-                            <i class="bi bi-check-lg"></i>
-                            <span>@L["Files.CreateFolder"]</span>
-                        </button>
-                    </div>
-                </div>
+        <div class="effective-preview-box mb-3 py-2 px-3 small">
+            <div class="text-secondary small">@L["Files.NewFolderPreviewLabel"]</div>
+            <div class="font-monospace fw-bold text-break">
+                @(string.IsNullOrEmpty(currentSubPath) ? $"/{CurrentTargetName} (Root)" : $"/{CurrentTargetName}/{currentSubPath}")/@(string.IsNullOrWhiteSpace(newFolderName) ? L["Files.NewFolderPlaceholderToken"] : newFolderName.Trim())
             </div>
         </div>
-    </div>
-}
+
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <label for="new-folder-name" class="form-label-std mb-0">@L["Files.NewFolderNameLabel"] <span class="text-danger">*</span></label>
+            <span class="text-muted small">@L["Files.InvalidCharsHint"]</span>
+        </div>
+        <input id="new-folder-name" type="text" class="form-control" @bind="newFolderName" @bind:event="oninput" @onkeyup="HandleNewFolderKeyUp" placeholder="@L["Files.NewFolderPlaceholder"]" autofocus />
+    </ChildContent>
+    <FooterContent>
+        <div class="d-flex justify-content-between align-items-center w-100">
+            <span class="small text-muted">@L["Files.EnterToCreate"]</span>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => isNewFolderModalOpen = false">@L["Common.Cancel"]</button>
+                <button type="button" class="btn btn-primary btn-sm px-3" @onclick="SubmitCreateFolder" disabled="@(string.IsNullOrWhiteSpace(newFolderName))">
+                    <i class="bi bi-check-lg" aria-hidden="true"></i>
+                    <span>@L["Files.CreateFolder"]</span>
+                </button>
+            </div>
+        </div>
+    </FooterContent>
+</UiModal>
 
 @code {
     [Parameter] public string? SelectedUsername { get; set; }
@@ -617,6 +607,14 @@
     {
         alertMessage = msg;
         isAlertSuccess = success;
+        if (success)
+        {
+            Toast.ShowSuccess(msg);
+        }
+        else
+        {
+            Toast.ShowError(msg);
+        }
     }
 
     private string GetFileIcon(string extension)

@@ -1,0 +1,80 @@
+@inject ILocalizationService L
+@implements IDisposable
+
+@if (IsOpen)
+{
+    <div class="ui-modal-backdrop"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="@_titleId"
+         tabindex="-1"
+         @onkeydown="HandleKeyDown"
+         @onclick="HandleBackdropClick">
+        <div class="modal-dialog @SizeClass modal-dialog-centered modal-dialog-scrollable ui-modal-dialog"
+             @onclick:stopPropagation="true">
+            <div class="modal-content ui-modal-content">
+                <div class="ui-modal-header">
+                    <div class="d-flex align-items-center gap-2.5 min-w-0">
+                        @if (!string.IsNullOrEmpty(IconClass))
+                        {
+                            <span class="ui-modal-icon @IconVariantClass" aria-hidden="true">
+                                <i class="bi @IconClass"></i>
+                            </span>
+                        }
+                        <div class="min-w-0">
+                            <h2 id="@_titleId" class="ui-modal-title text-truncate">@Title</h2>
+                            @if (!string.IsNullOrEmpty(Subtitle))
+                            {
+                                <p class="ui-modal-subtitle mb-0">@Subtitle</p>
+                            }
+                        </div>
+                    </div>
+                    @if (CanClose)
+                    {
+                        <button type="button" class="btn-close flex-shrink-0" aria-label="@L["Common.Close"]" @onclick="CloseAsync"></button>
+                    }
+                </div>
+                <div class="modal-body p-4">
+                    @ChildContent
+                </div>
+                @if (FooterContent != null)
+                {
+                    <div class="modal-footer ui-modal-footer">
+                        @FooterContent
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly string _titleId = $"ui-modal-title-{Guid.NewGuid():N}";
+
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public bool CanClose { get; set; } = true;
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string? IconClass { get; set; }
+    [Parameter] public string IconVariantClass { get; set; } = "bg-primary-subtle text-primary-emphasis";
+    [Parameter] public string SizeClass { get; set; } = "modal-lg";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? FooterContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized()
+    {
+        L.OnLanguageChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        L.OnLanguageChanged -= StateHasChanged;
+    }
+
+    private Task CloseAsync() => CanClose ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task HandleBackdropClick() => CanClose ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task HandleKeyDown(KeyboardEventArgs e) => e.Key == "Escape" && CanClose ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

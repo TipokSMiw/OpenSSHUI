@@ -1,0 +1,31 @@
+<div class="text-center py-5 px-3">
+    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-secondary-subtle text-secondary mb-3"
+         style="width: 3.25rem; height: 3.25rem;" aria-hidden="true">
+        <i class="bi @IconClass fs-4"></i>
+    </div>
+    <h2 class="h6 fw-bold text-dark mb-1">@Title</h2>
+    @if (!string.IsNullOrWhiteSpace(Description))
+    {
+        <p class="text-muted small mb-3 mx-auto" style="max-width: 28rem;">@Description</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(ActionText) && OnAction.HasDelegate)
+    {
+        <button type="button" class="btn btn-sm @ActionButtonClass" @onclick="OnAction">
+            @if (!string.IsNullOrWhiteSpace(ActionIconClass))
+            {
+                <i class="bi @ActionIconClass" aria-hidden="true"></i>
+            }
+            <span>@ActionText</span>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter] public string IconClass { get; set; } = "bi-inbox";
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? ActionText { get; set; }
+    [Parameter] public string? ActionIconClass { get; set; }
+    [Parameter] public string ActionButtonClass { get; set; } = "btn-primary";
+    [Parameter] public EventCallback OnAction { get; set; }
+}

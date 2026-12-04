@@ -1,0 +1,50 @@
+<div class="table-responsive" role="status" aria-busy="true" aria-label="@AriaLabel">
+    <table class="table ui-table align-middle mb-0">
+        <thead>
+            <tr>
+                @for (int c = 0; c < Columns; c++)
+                {
+                    <th class="@(c == 0 ? "ps-3" : c == Columns - 1 ? "pe-3" : "")">
+                        <span class="skeleton-line" style="width: @(c == 0 ? "65%" : c == Columns - 1 ? "45%" : "55%"); height: 0.7rem;"></span>
+                    </th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @for (int r = 0; r < Rows; r++)
+            {
+                <tr>
+                    @for (int c = 0; c < Columns; c++)
+                    {
+                        <td class="@(c == 0 ? "ps-3" : c == Columns - 1 ? "pe-3 text-end" : "")">
+                            @if (c == 0)
+                            {
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="skeleton-pill" style="width: 2rem; height: 2rem; flex-shrink: 0;"></span>
+                                    <div class="flex-grow-1">
+                                        <span class="skeleton-line mb-1" style="width: 72%;"></span>
+                                        <span class="skeleton-line" style="width: 46%; height: 0.65rem;"></span>
+                                    </div>
+                                </div>
+                            }
+                            else if (c == Columns - 1)
+                            {
+                                <span class="skeleton-pill ms-auto" style="width: 4.5rem;"></span>
+                            }
+                            else
+                            {
+                                <span class="skeleton-line" style="width: @(((r + c) % 2 == 0) ? "80%" : "60%");"></span>
+                            }
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter] public int Rows { get; set; } = 5;
+    [Parameter] public int Columns { get; set; } = 6;
+    [Parameter] public string AriaLabel { get; set; } = "Loading table data";
+}

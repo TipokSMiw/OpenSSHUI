@@ -1,0 +1,36 @@
+<button type="button"
+        role="radio"
+        aria-checked="@(IsSelected ? "true" : "false")"
+        class="selection-card @(IsSelected ? "active" : "")"
+        @onclick="OnSelect">
+    <div class="d-flex align-items-start gap-2.5 w-100">
+        <span class="selection-radio-dot" aria-hidden="true"></span>
+        <div class="flex-grow-1 min-w-0">
+            <div class="fw-semibold small d-flex align-items-center flex-wrap gap-2 text-dark">
+                @if (!string.IsNullOrEmpty(IconClass))
+                {
+                    <i class="bi @IconClass" aria-hidden="true"></i>
+                }
+                <span>@Title</span>
+                @if (!string.IsNullOrEmpty(BadgeText))
+                {
+                    <span class="badge badge-micro @BadgeClass font-monospace">@BadgeText</span>
+                }
+            </div>
+            @if (!string.IsNullOrEmpty(Description))
+            {
+                <div class="form-hint mt-1">@Description</div>
+            }
+        </div>
+    </div>
+</button>
+
+@code {
+    [Parameter] public bool IsSelected { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? IconClass { get; set; }
+    [Parameter] public string? BadgeText { get; set; }
+    [Parameter] public string BadgeClass { get; set; } = "bg-primary-subtle text-primary-emphasis border border-primary-subtle";
+    [Parameter] public EventCallback OnSelect { get; set; }
+}

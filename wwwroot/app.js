@@ -20,8 +20,11 @@ window.copyTextToClipboard = async (text) => {
 
 window.getAppLanguage = () => {
     try {
-        return localStorage.getItem('opensshui_lang') || 'th';
+        const lang = localStorage.getItem('opensshui_lang') || 'th';
+        document.documentElement.lang = lang;
+        return lang;
     } catch {
+        document.documentElement.lang = 'th';
         return 'th';
     }
 };
@@ -29,6 +32,7 @@ window.getAppLanguage = () => {
 window.setAppLanguage = (lang) => {
     try {
         localStorage.setItem('opensshui_lang', lang);
+        document.documentElement.lang = lang;
     } catch {
         // ignore storage errors
     }
