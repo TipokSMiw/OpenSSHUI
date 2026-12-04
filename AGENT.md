@@ -9,7 +9,7 @@
 **OpensshUI** เป็นเว็บแอปพลิเคชันที่พัฒนาด้วย **ASP.NET Core (.NET 10 LTS)** และ **Blazor Interactive Server** สำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows โดยเฉพาะ
 
 ### Core Responsibilities (ขอบเขตหน้าที่หลัก)
-1. **User Management:** จัดการ Local Windows Users, การกำหนด Home Directory, Chroot Directory, Quota, และสถานะการเปิด/ปิดบัญชี
+1. **User Management:** จัดการ Local Windows Users, การกำหนด Home Directory, Chroot Directory, และสถานะการเปิด/ปิดบัญชี
 2. **SSH Key Management:** จัดการ Public Keys สำหรับ SFTP Authentication พร้อมตัวแปลงรูปแบบคีย์ (OpenSSH, RFC4716, PKCS#8/PEM, PuTTY `.ppk`)
 3. **Group & Junction Management:** จัดการ SFTP Groups และสร้าง NTFS Directory Junctions สำหรับการแชร์โฟลเดอร์ระหว่างกลุ่มผู้ใช้ ป้องกัน Symlink Attack
 4. **Strict Chroot NTFS ACL Provisioning (`INtfsAclService`):** กำหนดสิทธิ์โฟลเดอร์ระดับ OS อย่างเข้มงวดตามข้อกำหนดของ OpenSSH Chroot (Root ต้องมีเฉพาะ `SYSTEM` และ `Administrators` เท่านั้นที่มีสิทธิ์เขียน, ผู้ใช้ทั่วไปมีสิทธิ์เฉพาะโฟลเดอร์ย่อย) พร้อมระบบ Path Safety Validation ป้องกัน Path Traversal
@@ -31,17 +31,16 @@
 ```
 OpensshUI (Root Project - net10.0-windows)
 ├── Components/             # Blazor Interactive Server UI
-│   ├── Layout/             # MainLayout, NavMenu, Scoped CSS
+│   ├── Layout/             # MainLayout, EmptyLayout, NavMenu, Scoped CSS
 │   ├── Pages/              # Page components
 │   │   ├── Admin/          # WebAdminManagement (Web Admin Users & RBAC)
-│   │   ├── Auth/           # Login
 │   │   ├── Files/          # Secure File Browser
 │   │   ├── Groups/         # Group Management
-│   │   ├── Logs/           # OpenSshLogPage (Event Logs), WebAuditLogPage
+│   │   ├── Logs/           # OpenSshLogPage (Event Logs), AuditLogPage
 │   │   ├── Service/        # ServiceControlPage (sshd & ssh-agent controller)
 │   │   ├── Sessions/       # SessionManagement (SFTP Live Sessions & Disconnect)
 │   │   ├── Settings/       # Settings, LDAP Config
-│   │   └── Users/          # User Management, SshKeysModal
+│   │   └── Users/          # User Management & SSH Keys
 │   └── Shared/             # Reusable UI widgets & Modals (e.g. FolderPickerModal)
 ├── Data/                   # EF Core DbContext & Migrations
 │   └── AppDbContext.cs     # SQLite DbContext with WAL mode & Custom Migrations
@@ -73,7 +72,7 @@ OpensshUI (Root Project - net10.0-windows)
 │   │   └── NativeAclProvisioner.cs / OpenSshLogService.cs     # Compatibility wrappers
 │   ├── Security/           # IProtectionService, ProtectionService, PasswordHasher
 │   └── Users/              # ISftpUserService, SftpUserService
-└── OpensshUI.Tests/        # Test Suite (xUnit, FluentAssertions, 298+ tests)
+└── OpensshUI.Tests/        # Test Suite (xUnit, FluentAssertions, 360+ tests)
 ```
 
 ### Architectural Rules for Agents:
@@ -109,7 +108,7 @@ OpensshUI (Root Project - net10.0-windows)
 2. **Static Immutable Dictionaries & 100% Key Parity:**
    - คลังคำแปล (`AppStrings`) ต้องจัดเก็บใน Static Read-Only Dictionary (Compile-time fixed data, ไม่มีการขยายขนาดแบบ Unbounded ตามกฎ `[C7]`) และต้องมี Unit Test ตรวจสอบว่าทุก Key มีครบทั้ง `"th"` และ `"en"` โดยไม่มีค่าว่าง
 3. **Zero `eval()` Persistence & Lifecycle Cleanup:**
-   - การอ่าน/บันทึกค่าภาษาใน `localStorage` ต้องใช้ Named JS Function ใน `Components/App.razor` (`getAppLanguage`, `setAppLanguage`) เท่านั้น ห้ามใช้ `eval()` เด็ดขาด
+   - การอ่าน/บันทึกค่าภาษาใน `localStorage` ต้องใช้ Named JS Function ใน `wwwroot/app.js` (`getAppLanguage`, `setAppLanguage`) เท่านั้น ห้ามใช้ `eval()` เด็ดขาด
    - ทุก Razor Component ที่ Subscribe `L.OnLanguageChanged` ต้อง `@implements IDisposable` และถอด Event Handler ใน `Dispose()` เสมอเพื่อป้องกัน Circuit Memory Leak
 4. **Singleton/Static Service Compatibility & Canonical Audit Logs:**
    - Singleton และ Static Services (`SftpSessionService`, `SshLogParser`, `SshEventLogService`, `SecurityValidator`) **ห้าม Inject Scoped `ILocalizationService`** ให้ใช้พารามิเตอร์ `string language = "th"` แบบ Optional หรือแปลข้อความผ่าน Key ที่ UI Layer แทน
@@ -213,7 +212,7 @@ AI Agent **ต้องปฏิบัติตามกฎเหล็กเห
 ### 4.1 Tooling & Coverage
 - **Test Framework:** `xUnit`
 - **Assertions:** `FluentAssertions`
-- **Security Hardening Suite:** `ProductionHardeningAndSecurityTests.cs`, `PerformanceAndResilienceTests.cs` และ `WebAdminServiceTests.cs` (ครอบคลุมความปลอดภัย ประสิทธิภาพ และการทำงานระดับ Production):
+- **Security Hardening Suite:** `ProductionHardeningAndSecurityTests.cs`, `PerformanceAndResilienceTests.cs`, `WebAdminServiceTests.cs` และ `SecurityAndCompatibilityRemediationTests.cs` (ครอบคลุมความปลอดภัย ประสิทธิภาพ และการทำงานระดับ Production):
   1. **Domain 1:** `sshd_config` Parser, Hierarchy (Global vs Match blocks), Directive Bleeding Prevention, Atomic Write, Syntax Checking, และ Rolling Backup
   2. **Domain 2:** NTFS ACL Provisioning, OpenSSH Strict Chroot Permissions, Path Traversal Defense, และ Directory Junctions
   3. **Domain 3:** Windows Event Log Regex Parsing (`OpenSSH/Operational`), Event Type Identification, Authentication Status, และ CSV Export
@@ -227,7 +226,7 @@ AI Agent **ต้องปฏิบัติตามกฎเหล็กเห
    ```powershell
    dotnet test OpensshUI.Tests\OpensshUI.Tests.csproj
    ```
-3. **No Regressions & Security Coverage:** ชุดทดสอบทั้งหมด (298+ tests รวมถึง `EvilUserSecurityTests.cs` และ `GovernanceAndArchitectureTests.cs`) ต้องผ่านครบถ้วน (`Failed: 0`)
+3. **No Regressions & Security Coverage:** ชุดทดสอบทั้งหมด (360+ tests รวมถึง `EvilUserSecurityTests.cs` และ `GovernanceAndArchitectureTests.cs`) ต้องผ่านครบถ้วน (`Failed: 0`)
 
 ### 4.3 Security & Anti-Regression Quality Gate
 ทุกครั้งที่มีการแก้ไข Service หรือ Logic ด้านความปลอดภัย ชุดทดสอบกลุ่ม Security ทั้ง 3 ตัวนี้ต้องถูกเรียกตรวจเสมอ:
@@ -247,7 +246,7 @@ dotnet build OpensshUI.csproj
 # Build with Roslyn Analyzers & Code Style Verification (Zero Dead Code)
 dotnet build OpensshUI.csproj --no-restore /p:EnforceCodeStyleInBuild=true
 
-# Run Automated Tests (298+ Tests, 100% Pass)
+# Run Automated Tests (360+ Tests, 100% Pass)
 dotnet test OpensshUI.Tests\OpensshUI.Tests.csproj
 
 # Run Web Application (Development)
@@ -269,7 +268,7 @@ dotnet publish OpensshUI.csproj -c Release -o ./publish
 - [x] **Dual Service Management:** รองรับการควบคุมทั้ง `sshd` และ `ssh-agent` พร้อมตรวจสอบไวยากรณ์ก่อนเริ่มงาน
 - [x] **High-Performance Event Log Parser:** Optimized Regex Parser สำหรับ Windows Event Log (`OpenSSH/Operational`)
 - [x] **Web Admin Management & Role-Based Access Control (RBAC):** บริหารจัดการบัญชีผู้ดูแลหน้าเว็บแยกรายบุคคล (Local Admin พร้อมรหัสผ่าน PBKDF2 และ Active Directory Live Search), สิทธิ์ 3 ระดับ (`SuperAdmin`, `Operator`, `Auditor`), ระบบ Guardrails ป้องกันการล็อกตัวเอง, และการระบุตัวตนใน Audit Logs
-- [x] **Production Security Test Suite:** 210+ Unit & Integration Tests ครอบคลุมความปลอดภัยรอบด้าน (100% Pass)
+- [x] **Production Security Test Suite:** 360+ Unit & Integration Tests ครอบคลุมความปลอดภัยรอบด้าน (100% Pass)
 
 ### Priority 2: Medium (โครงสร้างและการจัดการข้อผิดพลาด)
 - [ ] **Project Layout Normalization:** ปรับโครงสร้างแยก `src/OpensshUI` และ `tests/OpensshUI.Tests` ตามมาตรฐานโซลูชัน .NET เมื่อถึงรอบ Major Refactor
@@ -308,7 +307,7 @@ flowchart TD
 - [ ] **[Check 4] Dual-Layer RBAC Enforced:** Event handler ทุกตัวที่มีการแก้ข้อมูล มี Guard Clause ตรวจสิทธิ์บรรทัดแรกหรือไม่?
 - [ ] **[Check 5] Zero Dead Code & Ghost Injections:** ไม่มีตัวแปรไม่ได้ใช้ (`CS0168`, `CS0219`, `IDE0059`), ไม่มีฟังก์ชันผี (`IDE0051`), ไม่มี Unused Using (`IDE0005`), Drain ครบทุก Process Streams และไม่มี `@inject` ค้างใน Razor ใช่หรือไม่?
 - [ ] **[Check 6] 100% Service Contract Test Coverage:** เมธอดทุกตัวใน Service Interfaces มี Caller จาก UI หรือมี Unit Test ครอบคลุมครบถ้วน (ไม่มี Orphan Service APIs ที่ไร้การทดสอบ) ใช่หรือไม่?
-- [ ] **[Check 7] Test Suite 100% Pass:** รัน `dotnet test OpensshUI.Tests\OpensshUI.Tests.csproj` และผลผ่านทั้งหมด (298+ tests, Failed: 0) ใช่หรือไม่?
+- [ ] **[Check 7] Test Suite 100% Pass:** รัน `dotnet test OpensshUI.Tests\OpensshUI.Tests.csproj` และผลผ่านทั้งหมด (360+ tests, Failed: 0) ใช่หรือไม่?
 - [ ] **[Check 8] Bilingual Parity & Lifecycle:** คลังคำแปลมี Key ครบทั้ง `th` และ `en` (100% Parity), ไม่มี Emoji ธงชาติ, ใช้ Named JS Function (ไม่ใช้ `eval`), และ Razor Component ที่ Subscribe `OnLanguageChanged` มี `Dispose()` ครบถ้วนใช่หรือไม่?
 
 ---
@@ -343,11 +342,11 @@ flowchart TD
   - `X-Frame-Options: DENY`
   - `Referrer-Policy: strict-origin-when-cross-origin`
   - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-  - `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' https://cdn.jsdelivr.net data:; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none';`
+  - `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self';`
   - ต้องป้องกัน Inline Script ทั้งหมด (`script-src 'self'` ปราศจาก `'unsafe-inline'`) โดยย้ายสคริปต์ออกไปยัง `wwwroot/app.js` และห้ามใช้ `javascript:void(0)` หรือ Inline DOM `onclick=` ใน Razor Components
 
 ### A06 & A08: Vulnerable Components & Software/Data Integrity
-- ทรัพยากรภายนอกที่โหลดผ่าน CDN (เช่น Bootstrap Icons ใน `Components/App.razor`) ต้องระบุแอตทริบิวต์ Subresource Integrity (`integrity="sha384-..."`) ร่วมกับ `crossorigin="anonymous"` และ `referrerpolicy="no-referrer"` เสมอ
+- ทรัพยากร Front-end (เช่น Bootstrap และ Bootstrap Icons) ต้องจัดเก็บแบบ Self-Hosted ภายใต้ `wwwroot/` (ไม่พึ่งพา CDN ภายนอก) และอัปเดต NuGet dependencies ให้ปราศจากคำเตือน CVE (`NU1902`/`NU1903`) เสมอ
 
 ### A07: Identification and Authentication Failures & Session Timeout
 - `UserSessionState` ต้องมีกลไกตรวจสอบอายุเซสชัน (`SessionTimeout` ค่าเริ่มต้น 8 ชั่วโมง และ `IsSessionExpired`) หากหมดเวลาต้องตัดสิทธิ์ `IsAuthenticated` ให้กลายเป็น `false` ทันที

@@ -252,8 +252,8 @@
             logs = await AuditService.QueryLogsAsync(
                 action: string.IsNullOrWhiteSpace(filterAction) ? null : filterAction.Trim(),
                 op: string.IsNullOrWhiteSpace(filterOperator) ? null : filterOperator.Trim(),
-                from: fromDate?.ToUniversalTime(),
-                to: toDate?.AddDays(1).ToUniversalTime());
+                from: fromDate.HasValue ? DateTime.SpecifyKind(fromDate.Value.Date, DateTimeKind.Local).ToUniversalTime() : null,
+                to: toDate.HasValue ? DateTime.SpecifyKind(toDate.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Local).ToUniversalTime() : null);
         }
         finally
         {

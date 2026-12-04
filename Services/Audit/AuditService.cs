@@ -21,9 +21,15 @@ public class AuditService : IAuditService
         try
         {
             var safeAction = SecurityValidator.SanitizeSingleLine(action ?? string.Empty);
-            var safeOp = SecurityValidator.SanitizeSingleLine(op ?? "system");
+            var rawOp = string.IsNullOrWhiteSpace(op) ? "system" : op;
+            var canonicalOp = SecurityValidator.ExtractCanonicalUsername(rawOp);
+            var safeOp = SecurityValidator.SanitizeSingleLine(string.IsNullOrEmpty(canonicalOp) ? rawOp : canonicalOp);
             var safeClientIp = string.IsNullOrWhiteSpace(clientIp) ? null : SecurityValidator.SanitizeSingleLine(clientIp);
-            var safeDetails = (details ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+            var safeDetails = SecurityValidator.SanitizeSingleLine(details ?? string.Empty);
+            if (safeDetails.Length > 4000)
+            {
+                safeDetails = safeDetails[..4000];
+            }
 
             await using var db = await _dbFactory.CreateDbContextAsync();
             var log = new AuditLog
@@ -62,10 +68,16 @@ public class AuditService : IAuditService
         var query = db.AuditLogs.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(action))
-            query = query.Where(l => l.Action.Contains(action));
+        {
+            var actionLower = action.Trim().ToLowerInvariant();
+            query = query.Where(l => l.Action.ToLower().Contains(actionLower));
+        }
 
         if (!string.IsNullOrWhiteSpace(op))
-            query = query.Where(l => l.Operator.Contains(op));
+        {
+            var opLower = op.Trim().ToLowerInvariant();
+            query = query.Where(l => l.Operator.ToLower().Contains(opLower));
+        }
 
         if (from.HasValue)
             query = query.Where(l => l.Timestamp >= from.Value);

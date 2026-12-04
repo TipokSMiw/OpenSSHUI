@@ -16,4 +16,5 @@ public class SshLogFilter
     public SshEventType? Category { get; set; }
     public string? Keyword { get; set; }
     public int MaxRecords { get; set; } = 100;
+    public string Language { get; set; } = "th";
 }

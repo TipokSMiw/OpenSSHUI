@@ -491,12 +491,24 @@
     protected override async Task OnInitializedAsync()
     {
         L.OnLanguageChanged += StateHasChanged;
+        UserSessionState.OnGlobalUserStatusChanged += HandleGlobalUserStatusChanged;
         await LoadConfig();
+    }
+
+    private void HandleGlobalUserStatusChanged(string affectedCanonicalUser)
+    {
+        if (string.IsNullOrEmpty(SessionState.CurrentUsername)) return;
+        var currentCanonical = OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(SessionState.CurrentUsername);
+        if (string.Equals(currentCanonical, affectedCanonicalUser, StringComparison.OrdinalIgnoreCase))
+        {
+            try { _ = InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
+        }
     }
 
     public void Dispose()
     {
         L.OnLanguageChanged -= StateHasChanged;
+        UserSessionState.OnGlobalUserStatusChanged -= HandleGlobalUserStatusChanged;
     }
 
     private async Task LoadConfig()
@@ -521,10 +533,15 @@
         isTesting = true;
         alertMessage = null;
         testResult = null;
-
-        testResult = await LdapAuth.TestConnectionAsync(config, string.IsNullOrEmpty(newBindPassword) ? null : newBindPassword);
-        isTesting = false;
-        SetAlert(testResult.Message, testResult.Success);
+        try
+        {
+            testResult = await LdapAuth.TestConnectionAsync(config, string.IsNullOrEmpty(newBindPassword) ? null : newBindPassword);
+            SetAlert(testResult.Message, testResult.Success);
+        }
+        finally
+        {
+            isTesting = false;
+        }
     }
 
     private async Task SaveSettings()
@@ -535,7 +552,7 @@
         {
             var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
             await LdapAuth.SaveConfigAsync(config, string.IsNullOrEmpty(newBindPassword) ? null : newBindPassword);
-            await AuditService.LogAsync("CONFIG_UPDATE", "Updated LDAP and system settings", true, op);
+            await AuditService.LogAsync("CONFIG_UPDATE", "Updated LDAP and system settings", true, op, SessionState.ClientIp);
 
             newBindPassword = "";
             SetAlert(L["Settings.SavedSuccess"], true);
@@ -571,7 +588,7 @@
         {
             var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
             await LdapAuth.SaveConfigAsync(config, newFallbackAdminPassword: newFallbackAdminPassword);
-            await AuditService.LogAsync("ADMIN_PASSWORD_CHANGE", "Changed fallback local administrator password", true, op);
+            await AuditService.LogAsync("ADMIN_PASSWORD_CHANGE", "Changed fallback local administrator password", true, op, SessionState.ClientIp);
 
             newFallbackAdminPassword = "";
             confirmFallbackAdminPassword = "";

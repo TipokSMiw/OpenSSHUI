@@ -16,9 +16,14 @@ public class SshKeyGenerator : ISshKeyGenerator
     {
         _logger = logger;
 
-        // OpenSSH ssh-keygen location on Windows: usually %SystemRoot%\System32\OpenSSH\ssh-keygen.exe
-        var systemPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "OpenSSH", "ssh-keygen.exe");
-        _sshKeygenPath = File.Exists(systemPath) ? systemPath : "ssh-keygen.exe";
+        string[] candidates =
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "OpenSSH", "ssh-keygen.exe"),
+            @"C:\Program Files\OpenSSH\ssh-keygen.exe",
+            @"C:\Windows\System32\OpenSSH\ssh-keygen.exe"
+        };
+
+        _sshKeygenPath = candidates.FirstOrDefault(File.Exists) ?? "ssh-keygen.exe";
     }
 
     public async Task<SshKeyGenerateResult> GenerateKeyPairAsync(string keyType, string? comment = null, string? passphrase = null)
@@ -238,7 +243,7 @@ public class SshKeyGenerator : ISshKeyGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Could not restrict ACL on temporary key generation directory {Dir}", dirPath);
+            _logger.LogWarning(ex, "Could not restrict ACL on temporary key generation directory {Dir}", dirPath);
         }
     }
 

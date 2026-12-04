@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.JSInterop;
 
 namespace OpensshUI.Services.Localization;
@@ -34,7 +35,7 @@ public sealed class LocalizationService : ILocalizationService
 
         try
         {
-            return string.Format(template, args);
+            return string.Format(CultureInfo.InvariantCulture, template, args);
         }
         catch (FormatException)
         {

@@ -355,9 +355,12 @@
                     }
                     if (!token.IsCancellationRequested)
                     {
-                        totalStorageBytes = total;
-                        isCalculatingStorage = false;
-                        await InvokeAsync(StateHasChanged);
+                        await InvokeAsync(() =>
+                        {
+                            totalStorageBytes = total;
+                            isCalculatingStorage = false;
+                            StateHasChanged();
+                        });
                     }
                 }
                 catch (OperationCanceledException)
@@ -372,8 +375,16 @@
                 {
                     if (!token.IsCancellationRequested)
                     {
-                        isCalculatingStorage = false;
-                        await InvokeAsync(StateHasChanged);
+                        try
+                        {
+                            await InvokeAsync(() =>
+                            {
+                                isCalculatingStorage = false;
+                                StateHasChanged();
+                            });
+                        }
+                        catch (ObjectDisposedException) { }
+                        catch (TaskCanceledException) { }
                     }
                 }
             }, token);

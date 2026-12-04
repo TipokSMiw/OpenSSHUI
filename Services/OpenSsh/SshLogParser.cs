@@ -9,12 +9,12 @@ public static class SshLogParser
     private static readonly TimeSpan RegexMatchTimeout = TimeSpan.FromMilliseconds(200);
 
     private static readonly Regex AcceptedAuthRegex = new(
-        @"Accepted\s+(?<method>publickey|password)\s+for\s+(?<user>[^\s]+)\s+from\s+(?<ip>[^\s]+)\s+port\s+(?<port>\d+)",
+        @"Accepted\s+(?<method>publickey|password|keyboard-interactive|gssapi-with-mic)\s+for\s+(?<user>[^\s]+)\s+from\s+(?<ip>[^\s]+)\s+port\s+(?<port>\d+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase,
         RegexMatchTimeout);
 
     private static readonly Regex FailedAuthRegex = new(
-        @"Failed\s+(?<method>password|publickey|none)\s+for\s+(?<invalid>invalid\s+user\s+)?(?<user>[^\s]+)\s+from\s+(?<ip>[^\s]+)\s+port\s+(?<port>\d+)",
+        @"Failed\s+(?<method>password|publickey|keyboard-interactive|gssapi-with-mic|none)\s+for\s+(?<invalid>invalid\s+user\s+)?(?<user>[^\s]+)\s+from\s+(?<ip>[^\s]+)\s+port\s+(?<port>\d+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase,
         RegexMatchTimeout);
 

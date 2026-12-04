@@ -15,6 +15,7 @@ using OpensshUI.Services.Groups;
 using OpensshUI.Services.Localization;
 using OpensshUI.Services.OpenSsh;
 using OpensshUI.Services.Security;
+using OpensshUI.Services.UI;
 using OpensshUI.Services.Users;
 using Xunit;
 
@@ -56,10 +57,10 @@ public class OwaspTop10SecurityAuditTests
     {
         var root = FindProjectRoot();
 
-        // 1. LoginModal.razor must pass result.Role into SessionState.SetUser
-        var loginModalPath = Path.Combine(root, "Components", "Pages", "LoginModal.razor");
-        var loginModalText = File.ReadAllText(loginModalPath);
-        Assert.Contains("SessionState.SetUser(result.Username, result.DisplayName, result.IsAdmin, result.Role)", loginModalText);
+        // 1. MainLayout.razor must pass result.Role into SessionState.SetUser
+        var layoutPath = Path.Combine(root, "Components", "Layout", "MainLayout.razor");
+        var layoutText = File.ReadAllText(layoutPath);
+        Assert.Contains("SessionState.SetUser(result.Username, result.DisplayName, result.IsAdmin, result.Role)", layoutText);
 
         // 2. WebAdminManagement.razor must have CanManageSystem RBAC guards
         var webAdminPath = Path.Combine(root, "Components", "Pages", "Admin", "WebAdminManagement.razor");
@@ -567,6 +568,8 @@ public class OwaspTop10SecurityAuditTests
         services.AddScoped<IWebAdminService, WebAdminService>();
         services.AddScoped<UserSessionState>();
         services.AddScoped<ILocalizationService, LocalizationService>();
+        services.AddScoped<IToastService, ToastService>();
+        services.AddHttpContextAccessor();
         services.AddSingleton<ISshdConfigService, SshdConfigService>();
         services.AddSingleton<NtfsAclService>();
         services.AddSingleton<INtfsAclService>(sp => sp.GetRequiredService<NtfsAclService>());

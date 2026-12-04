@@ -3,6 +3,7 @@ using OpensshUI.Services.Auth;
 
 namespace OpensshUI.Tests;
 
+[Collection("StaticSecurityState")]
 public class UserSessionStateTests
 {
     [Fact]

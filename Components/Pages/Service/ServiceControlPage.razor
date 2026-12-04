@@ -371,6 +371,7 @@
     protected override void OnInitialized()
     {
         L.OnLanguageChanged += StateHasChanged;
+        if (!SessionState.EnsureAuthenticated()) return;
         zeroConfigPreview = SshManager.GetZeroConfigBlockTemplate(SshManager.SftpRoot, SshManager.KeysPath);
         concurrencySettings = ConfigService.GetConcurrencySettings();
         RefreshStatus();
@@ -419,16 +420,20 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-
-        var (ok, msg) = await ConfigService.UpdateConcurrencySettingsAsync(concurrencySettings);
-        isProcessing = false;
-        SetAlert(msg, ok);
-
-        await AuditService.LogAsync("SSHD_CONCURRENCY_UPDATED", msg, ok, op);
-
-        if (ok)
+        try
         {
-            concurrencySettings = ConfigService.GetConcurrencySettings();
+            var (ok, msg) = await ConfigService.UpdateConcurrencySettingsAsync(concurrencySettings);
+            SetAlert(msg, ok);
+            await AuditService.LogAsync("SSHD_CONCURRENCY_UPDATED", msg, ok, op, SessionState.ClientIp);
+
+            if (ok)
+            {
+                concurrencySettings = ConfigService.GetConcurrencySettings();
+            }
+        }
+        finally
+        {
+            isProcessing = false;
         }
     }
 
@@ -444,11 +449,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.StartServiceAsync("ssh-agent");
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("AGENT_SERVICE_START", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.StartServiceAsync("ssh-agent");
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("AGENT_SERVICE_START", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task StopAgentService()
@@ -456,11 +467,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.StopServiceAsync("ssh-agent");
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("AGENT_SERVICE_STOP", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.StopServiceAsync("ssh-agent");
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("AGENT_SERVICE_STOP", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task RestartAgentService()
@@ -468,11 +485,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.RestartServiceAsync("ssh-agent");
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("AGENT_SERVICE_RESTART", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.RestartServiceAsync("ssh-agent");
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("AGENT_SERVICE_RESTART", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task RunSyntaxCheck()
@@ -494,11 +517,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.StartServiceAsync();
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("SERVICE_START", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.StartServiceAsync();
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("SERVICE_START", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task StopService()
@@ -506,11 +535,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.StopServiceAsync();
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("SERVICE_STOP", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.StopServiceAsync();
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("SERVICE_STOP", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task RestartService()
@@ -518,11 +553,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.RestartServiceAsync();
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("SERVICE_RESTART", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.RestartServiceAsync();
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("SERVICE_RESTART", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task InstallZeroConfig()
@@ -530,11 +571,17 @@
         if (!SessionState.CanManageSystem) return;
         isProcessing = true;
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await SshManager.ApplyZeroConfigBlockAsync();
-        isProcessing = false;
-        SetAlert(res.Message, res.Success);
-        await AuditService.LogAsync("ZEROCONFIG_INSTALL", res.Message, res.Success, op);
-        RefreshStatus();
+        try
+        {
+            var res = await SshManager.ApplyZeroConfigBlockAsync();
+            SetAlert(res.Message, res.Success);
+            await AuditService.LogAsync("ZEROCONFIG_INSTALL", res.Message, res.Success, op, SessionState.ClientIp);
+            RefreshStatus();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private void SetAlert(string msg, bool success)

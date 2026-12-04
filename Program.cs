@@ -1,4 +1,6 @@
+using System.Net;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using OpensshUI.Components;
 using OpensshUI.Data;
@@ -17,6 +19,23 @@ var builder = WebApplication.CreateBuilder(args);
 // Add Razor Components & Interactive Server Mode
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services.AddHttpContextAccessor();
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    var knownProxies = builder.Configuration.GetSection("SecuritySettings:KnownProxies").Get<string[]>();
+    if (knownProxies != null)
+    {
+        foreach (var proxyIp in knownProxies)
+        {
+            if (IPAddress.TryParse(proxyIp, out var parsedProxy))
+            {
+                options.KnownProxies.Add(parsedProxy);
+            }
+        }
+    }
+});
 
 // Data Protection for credential encryption (DPAPI-protected on Windows)
 var keysDir = Path.Combine(builder.Environment.ContentRootPath, "app_data", "dp_keys");
@@ -37,6 +56,12 @@ var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConn
     ?? $"Data Source={Path.Combine(dbDir, "sftp_admin.db")}";
 
 var sqliteBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(rawConnectionString);
+if (!string.IsNullOrWhiteSpace(sqliteBuilder.DataSource) &&
+    !sqliteBuilder.DataSource.Equals(":memory:", StringComparison.OrdinalIgnoreCase) &&
+    !Path.IsPathRooted(sqliteBuilder.DataSource))
+{
+    sqliteBuilder.DataSource = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, sqliteBuilder.DataSource));
+}
 if (sqliteBuilder.DefaultTimeout == 0)
 {
     sqliteBuilder.DefaultTimeout = 5; // 5-second busy timeout for concurrent Blazor/Audit operations
@@ -104,6 +129,8 @@ using (var scope = app.Services.CreateScope())
 }
 
 // HTTP request pipeline
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
@@ -119,12 +146,12 @@ if (app.Configuration.GetValue<bool>("SecuritySettings:RequireHttps"))
 // HTTP Security Headers (OWASP A05:2021 Security Misconfiguration Defense)
 app.Use(async (context, next) =>
 {
-    context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
-    context.Response.Headers.Append("X-Frame-Options", "DENY");
-    context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
-    context.Response.Headers.Append("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    context.Response.Headers.Append("Content-Security-Policy",
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none';");
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    context.Response.Headers["Content-Security-Policy"] =
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self';";
     await next();
 });
 

@@ -21,6 +21,7 @@ public class UserSessionState
     public bool IsAuthenticated => _isAuthenticated && !IsSessionExpired && !IsRevokedByAdminChange;
     public string CurrentUsername { get; private set; } = string.Empty;
     public string DisplayName { get; private set; } = string.Empty;
+    public string? ClientIp { get; private set; }
     public bool IsAdmin { get; private set; }
     public WebAdminRole Role => ResolveEffectiveRole();
     public DateTime? LoginTime { get; private set; }
@@ -148,6 +149,16 @@ public class UserSessionState
             }
         }
     }
+
+    public void SetClientIp(string? clientIp)
+    {
+        if (!string.IsNullOrWhiteSpace(clientIp))
+        {
+            ClientIp = SecurityValidator.SanitizeSingleLine(clientIp);
+        }
+    }
+
+    public void NotifyExternalChange() => NotifyStateChanged();
 
     public void SetSessionTimeout(TimeSpan timeout)
     {

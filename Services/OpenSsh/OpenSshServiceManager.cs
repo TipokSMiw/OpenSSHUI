@@ -145,8 +145,17 @@ public class OpenSshServiceManager : IOpenSshServiceManager
 
         try
         {
-            var content = File.ReadAllText(ConfigPath);
-            return content.Contains("Match Group SFTP-Users", StringComparison.OrdinalIgnoreCase);
+            foreach (var rawLine in File.ReadLines(ConfigPath))
+            {
+                var trimmed = rawLine.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith('#')) continue;
+                if (trimmed.Contains("Match Group SFTP-Users", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Contains("Match\tGroup SFTP-Users", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
         catch
         {

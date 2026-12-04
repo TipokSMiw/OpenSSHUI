@@ -205,12 +205,12 @@
                                         <td class="ps-3">
                                             <div class="d-flex align-items-center gap-2.5">
                                                 <div class="avatar-badge @(admin.AccountType == WebAdminType.ActiveDirectory ? "avatar-ad" : "avatar-local")" aria-hidden="true">
-                                                    @(admin.Username.Length >= 2 ? admin.Username.Substring(0, 2).ToUpper() : admin.Username.ToUpper())
+                                                    @(admin.Username.Length >= 2 ? admin.Username.Substring(0, 2).ToUpperInvariant() : admin.Username.ToUpperInvariant())
                                                 </div>
                                                 <div>
                                                     <div class="d-flex align-items-center gap-1.5">
                                                         <span class="fw-bold small text-dark font-monospace">@admin.Username</span>
-                                                        @if (string.Equals(admin.Username, SessionState.CurrentUsername, StringComparison.OrdinalIgnoreCase))
+                                                        @if (string.Equals(OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(admin.Username), OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(SessionState.CurrentUsername), StringComparison.OrdinalIgnoreCase))
                                                         {
                                                             <span class="badge badge-micro bg-primary-subtle text-primary-emphasis border border-primary-subtle">@L["WebAdmins.YouBadge"]</span>
                                                         }
@@ -267,7 +267,7 @@
                                         <td class="font-monospace text-muted small tabular-nums">
                                             @if (admin.LastLoginAt.HasValue)
                                             {
-                                                <span>@admin.LastLoginAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</span>
+                                                <span>@admin.LastLoginAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</span>
                                             }
                                             else
                                             {
@@ -324,7 +324,7 @@
                                                 <button type="button" class="btn btn-outline-danger btn-sm"
                                                         title="@L["WebAdmins.DeleteTooltip"]"
                                                         aria-label="@($"{L["Common.Delete"]} {admin.Username}")"
-                                                        disabled="@(string.Equals(admin.Username, SessionState.CurrentUsername, StringComparison.OrdinalIgnoreCase))"
+                                                        disabled="@(string.Equals(OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(admin.Username), OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(SessionState.CurrentUsername), StringComparison.OrdinalIgnoreCase))"
                                                         @onclick="() => ConfirmDeleteAdmin(admin)">
                                                     <i class="bi bi-trash" aria-hidden="true"></i>
                                                     <span class="d-none d-lg-inline">@L["Common.Delete"]</span>
@@ -719,11 +719,11 @@
 
             if (!string.IsNullOrWhiteSpace(searchTerm))
             {
-                var term = searchTerm.Trim().ToLower();
+                var term = searchTerm.Trim();
                 query = query.Where(a =>
-                    a.Username.ToLower().Contains(term) ||
-                    a.DisplayName.ToLower().Contains(term) ||
-                    (a.Email != null && a.Email.ToLower().Contains(term)));
+                    a.Username.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    a.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (a.Email != null && a.Email.Contains(term, StringComparison.OrdinalIgnoreCase)));
             }
 
             if (selectedFilter == "local")
@@ -760,12 +760,24 @@
     protected override async Task OnInitializedAsync()
     {
         L.OnLanguageChanged += StateHasChanged;
+        UserSessionState.OnGlobalUserStatusChanged += HandleGlobalUserStatusChanged;
         await LoadAdmins();
+    }
+
+    private void HandleGlobalUserStatusChanged(string affectedCanonicalUser)
+    {
+        if (string.IsNullOrEmpty(SessionState.CurrentUsername)) return;
+        var currentCanonical = OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(SessionState.CurrentUsername);
+        if (string.Equals(currentCanonical, affectedCanonicalUser, StringComparison.OrdinalIgnoreCase))
+        {
+            try { _ = InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
+        }
     }
 
     public void Dispose()
     {
         L.OnLanguageChanged -= StateHasChanged;
+        UserSessionState.OnGlobalUserStatusChanged -= HandleGlobalUserStatusChanged;
         _searchDebounceCts?.Cancel();
         _searchDebounceCts?.Dispose();
     }
@@ -842,6 +854,8 @@
     {
         showCreateModal = false;
         modalErrorMessage = null;
+        localPassword = "";
+        localConfirmPassword = "";
     }
 
     private void SwitchAccountType(WebAdminType type)
@@ -957,6 +971,8 @@
         finally
         {
             isSaving = false;
+            localPassword = "";
+            localConfirmPassword = "";
         }
     }
 
@@ -973,16 +989,21 @@
         if (!SessionState.CanManageSystem) return;
         if (editingAdmin == null) return;
         isSaving = true;
-
-        var currentOp = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await AdminService.UpdateRoleAsync(editingAdmin.Id, targetEditRole, currentOp);
-        isSaving = false;
-        showEditRoleModal = false;
-
-        SetAlert(res.Message, res.Success);
-        if (res.Success)
+        try
         {
-            await LoadAdmins();
+            var currentOp = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+            var res = await AdminService.UpdateRoleAsync(editingAdmin.Id, targetEditRole, currentOp);
+            showEditRoleModal = false;
+
+            SetAlert(res.Message, res.Success);
+            if (res.Success)
+            {
+                await LoadAdmins();
+            }
+        }
+        finally
+        {
+            isSaving = false;
         }
     }
 
@@ -1002,12 +1023,19 @@
         if (string.IsNullOrWhiteSpace(resetNewPassword) || resetNewPassword != resetConfirmPassword) return;
 
         isSaving = true;
-        var currentOp = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var res = await AdminService.ResetPasswordAsync(editingAdmin.Id, resetNewPassword, currentOp);
-        isSaving = false;
-        showResetPassModal = false;
-
-        SetAlert(res.Message, res.Success);
+        try
+        {
+            var currentOp = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+            var res = await AdminService.ResetPasswordAsync(editingAdmin.Id, resetNewPassword, currentOp);
+            showResetPassModal = false;
+            SetAlert(res.Message, res.Success);
+        }
+        finally
+        {
+            isSaving = false;
+            resetNewPassword = "";
+            resetConfirmPassword = "";
+        }
     }
 
     private async Task ToggleAdminStatus(WebAdminUser admin)

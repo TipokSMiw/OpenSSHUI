@@ -113,8 +113,10 @@ public class SshdConfigService : ISshdConfigService
                 continue;
             }
 
-            // Check for Match block start
-            if (trimmed.StartsWith("Match ", StringComparison.OrdinalIgnoreCase))
+            // Check for Match block start (space or tab)
+            if (trimmed.Equals("Match", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Match ", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Match\t", StringComparison.OrdinalIgnoreCase))
             {
                 var matchParts = trimmed.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                 var matchType = matchParts.Length > 1 ? matchParts[1] : "All";
@@ -138,10 +140,10 @@ public class SshdConfigService : ISshdConfigService
                 continue;
             }
 
-            // Directive line
-            var firstSpace = trimmed.IndexOfAny(new[] { ' ', '\t' });
-            var key = firstSpace > 0 ? trimmed[..firstSpace].Trim() : trimmed;
-            var value = firstSpace > 0 ? trimmed[firstSpace..].Trim() : string.Empty;
+            // Directive line (supports whitespace or Key=Value)
+            var firstSep = trimmed.IndexOfAny(new[] { ' ', '\t', '=' });
+            var key = firstSep > 0 ? trimmed[..firstSep].Trim() : trimmed;
+            var value = firstSep > 0 ? trimmed[(firstSep + 1)..].Trim() : string.Empty;
 
             // OpenSSH rule: Global-only directives MUST NOT bleed into Match blocks!
             if (GlobalOnlyDirectives.Contains(key))
@@ -346,8 +348,8 @@ public class SshdConfigService : ISshdConfigService
             }
 
             Task.WaitAll(new[] { stdoutTask, stderrTask }, TimeSpan.FromMilliseconds(1000));
-            var stdout = stdoutTask.Result;
-            var stderr = stderrTask.Result;
+            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
 
             var outputCombined = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
 
@@ -358,9 +360,13 @@ public class SshdConfigService : ISshdConfigService
                 || LineErrorRegex.IsMatch(outputCombined);
 
             // In test or non-elevated environments, sshd -t exits with code 1 if private host keys are inaccessible
-            bool onlyHostKeyIssue = !hasSyntaxError && (
-                outputCombined.Contains("no hostkeys available", StringComparison.OrdinalIgnoreCase) ||
-                outputCombined.Contains("Unable to load host key", StringComparison.OrdinalIgnoreCase));
+            var nonEmptyLines = outputCombined
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Trim())
+                .ToList();
+            bool onlyHostKeyIssue = !hasSyntaxError && nonEmptyLines.Count > 0 && nonEmptyLines.All(l =>
+                l.Contains("no hostkeys available", StringComparison.OrdinalIgnoreCase) ||
+                l.Contains("Unable to load host key", StringComparison.OrdinalIgnoreCase));
 
             if (proc.ExitCode == 0 || onlyHostKeyIssue)
             {
@@ -608,16 +614,20 @@ public class SshdConfigService : ISshdConfigService
             var content = File.ReadAllText(path);
             var configFile = Parse(content);
 
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var line in configFile.GlobalLines)
             {
                 var trimmed = line.Trim();
                 if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith("#")) continue;
 
-                var parts = trimmed.Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
+                var parts = trimmed.Split(new[] { ' ', '\t', '=' }, 2, StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length < 2) continue;
 
                 var key = parts[0];
                 var val = parts[1].Trim();
+
+                // OpenSSH uses first-match-wins for global options
+                if (!seenKeys.Add(key)) continue;
 
                 if (key.Equals("MaxStartups", StringComparison.OrdinalIgnoreCase))
                 {
@@ -637,8 +647,7 @@ public class SshdConfigService : ISshdConfigService
                 }
                 else if (key.Equals("LoginGraceTime", StringComparison.OrdinalIgnoreCase))
                 {
-                    var numStr = new string(val.TakeWhile(char.IsDigit).ToArray());
-                    if (int.TryParse(numStr, out var graceTime))
+                    if (TryParseOpenSshDurationSeconds(val, out var graceTime))
                     {
                         settings.LoginGraceTime = graceTime;
                     }
@@ -716,7 +725,7 @@ public class SshdConfigService : ISshdConfigService
                     return true;
                 }
                 if (trimmed.StartsWith("#", StringComparison.Ordinal)) return false;
-                var key = trimmed.Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries)[0];
+                var key = trimmed.Split(new[] { ' ', '\t', '=' }, 2, StringSplitOptions.RemoveEmptyEntries)[0];
                 return concurrencyDirectives.ContainsKey(key);
             });
 
@@ -734,13 +743,6 @@ public class SshdConfigService : ISshdConfigService
             configFile.GlobalLines.InsertRange(0, newLines);
 
             var serialized = Serialize(configFile);
-            var validation = ValidateSyntaxContent(serialized);
-            if (!validation.IsValid)
-            {
-                _logger.LogWarning("Syntax check failed when updating concurrency settings: {Error}", validation.ErrorMessage);
-                return (false, $"การตรวจสอบไวยากรณ์ไม่ผ่าน (Syntax Error): {validation.ErrorMessage ?? validation.Output}");
-            }
-
             return await AtomicWriteAndApplyCoreAsync(serialized, finalPath);
         }
         catch (Exception ex)
@@ -754,6 +756,78 @@ public class SshdConfigService : ISshdConfigService
         }
     }
 
+    private static bool TryParseOpenSshDurationSeconds(string raw, out int seconds)
+    {
+        seconds = 0;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+
+        var s = raw.Trim();
+        if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var plain))
+        {
+            seconds = plain;
+            return true;
+        }
+
+        // OpenSSH time units: s (seconds), m (minutes), h (hours), d (days), w (weeks)
+        int total = 0;
+        int current = 0;
+        bool hasDigit = false;
+        foreach (char c in s)
+        {
+            if (char.IsDigit(c))
+            {
+                hasDigit = true;
+                current = current * 10 + (c - '0');
+            }
+            else if (hasDigit)
+            {
+                int mult = char.ToLowerInvariant(c) switch
+                {
+                    's' => 1,
+                    'm' => 60,
+                    'h' => 3600,
+                    'd' => 86400,
+                    'w' => 604800,
+                    _ => 0
+                };
+                if (mult == 0) return false;
+                total += current * mult;
+                current = 0;
+                hasDigit = false;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (hasDigit) total += current;
+        seconds = total;
+        return total > 0;
+    }
+
+    private static DateTime ExtractBackupTimestampUtc(FileInfo file, string baseFileName)
+    {
+        var prefix = $"{baseFileName}.bak_";
+        if (file.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var suffix = file.Name[prefix.Length..];
+            // Formats: yyyyMMdd_HHmmss_fff_xxxx or yyyyMMdd_HHmmss
+            if (suffix.Length >= 19 &&
+                DateTime.TryParseExact(suffix[..19], "yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var tsMs))
+            {
+                return tsMs;
+            }
+            if (suffix.Length >= 15 &&
+                DateTime.TryParseExact(suffix[..15], "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var tsSec))
+            {
+                return tsSec;
+            }
+        }
+
+        return file.LastWriteTimeUtc > file.CreationTimeUtc ? file.LastWriteTimeUtc : file.CreationTimeUtc;
+    }
+
     public List<string> GetBackupFiles(int maxBackups = 5)
     {
         try
@@ -764,7 +838,8 @@ public class SshdConfigService : ISshdConfigService
 
             return new DirectoryInfo(dir)
                 .GetFiles($"{fileName}.bak_*")
-                .OrderByDescending(f => f.CreationTimeUtc)
+                .OrderByDescending(f => ExtractBackupTimestampUtc(f, fileName))
+                .ThenByDescending(f => f.LastWriteTimeUtc)
                 .Take(maxBackups)
                 .Select(f => f.FullName)
                 .ToList();
@@ -786,7 +861,8 @@ public class SshdConfigService : ISshdConfigService
 
             var backups = new DirectoryInfo(dir)
                 .GetFiles($"{fileName}.bak_*")
-                .OrderByDescending(f => f.CreationTimeUtc)
+                .OrderByDescending(f => ExtractBackupTimestampUtc(f, fileName))
+                .ThenByDescending(f => f.LastWriteTimeUtc)
                 .Skip(maxBackups)
                 .ToList();
 

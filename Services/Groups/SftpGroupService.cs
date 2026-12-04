@@ -68,25 +68,22 @@ public class SftpGroupService : ISftpGroupService
         }
 
         var cleanName = request.Name.Trim();
+        var cleanNameLower = cleanName.ToLowerInvariant();
         var cleanPath = Path.GetFullPath(request.RootPath.Trim());
 
         await using var db = await _dbFactory.CreateDbContextAsync();
-        if (await db.SftpGroups.AnyAsync(g => g.Name == cleanName))
+        if (await db.SftpGroups.AnyAsync(g => g.Name.ToLower() == cleanNameLower))
         {
             return (false, $"Group '{cleanName}' already exists.", null);
         }
 
         try
         {
-            // 1. Create or ensure OS Local Group
+            // 1. Create or ensure OS Local Group (comment <= 44 chars for Windows netapi/net compatibility)
             var osGroupName = WindowsUserManager.ToOsGroupName(cleanName);
-            _windowsUserManager.EnsureLocalGroup(osGroupName, $"OpensshUI SFTP Group: {cleanName}");
+            _windowsUserManager.EnsureLocalGroup(osGroupName, $"SFTP Group: {cleanName}");
 
-            // 2. Ensure target folder exists and provision NTFS ACLs
-            if (!Directory.Exists(cleanPath))
-            {
-                Directory.CreateDirectory(cleanPath);
-            }
+            // 2. Validate safety and provision NTFS ACLs (ProvisionPathAcl validates reparse points before creating folder)
             _aclProvisioner.ProvisionPathAcl(
                 cleanPath, 
                 osGroupName, 
@@ -195,10 +192,6 @@ public class SftpGroupService : ISftpGroupService
             // Re-apply NTFS ACLs if path or permission changed
             if (pathChanged || permChanged || modeChanged)
             {
-                if (!Directory.Exists(cleanPath))
-                {
-                    Directory.CreateDirectory(cleanPath);
-                }
                 _aclProvisioner.ProvisionPathAcl(
                     cleanPath, 
                     osGroupName, 
@@ -252,8 +245,8 @@ public class SftpGroupService : ISftpGroupService
                 await SyncUserJunctionsAsync(username);
             }
 
-            // If DirectChroot or mode changed, sync sshd_config
-            if (modeChanged || group.AccessMode == SftpAccessMode.DirectChroot)
+            // Only sync sshd_config (and restart sshd) when DirectChroot mode or path actually changed
+            if (modeChanged || (group.AccessMode == SftpAccessMode.DirectChroot && pathChanged))
             {
                 await SyncAllDirectChrootConfigsAsync();
             }
@@ -487,9 +480,10 @@ public class SftpGroupService : ISftpGroupService
                 });
             }
 
-            // DirectChroot Groups
+            // DirectChroot Groups (deterministic order)
             var directGroups = await db.SftpGroups
                 .Where(g => g.AccessMode == SftpAccessMode.DirectChroot && !string.IsNullOrWhiteSpace(g.RootPath))
+                .OrderBy(g => g.Name)
                 .ToListAsync();
 
             foreach (var g in directGroups)

@@ -148,9 +148,9 @@ public static class SecurityValidator
             return (false, "Password cannot be empty.");
         }
 
-        if (password.StartsWith('/') || password.StartsWith('-'))
+        if (password.StartsWith('/') || password.StartsWith('-') || password.StartsWith('*'))
         {
-            return (false, "Password cannot start with '/' or '-' (reserved CLI switch prefix).");
+            return (false, "Password cannot start with '/', '-', or '*'.");
         }
 
         if (password.Length < 4)
@@ -310,12 +310,22 @@ public static class SecurityValidator
                 {
                     return (false, "Targeting '.ssh' key or configuration directories is strictly forbidden.");
                 }
+
+                if (string.Equals(segTrimmed, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(segTrimmed, "$Recycle.Bin", StringComparison.OrdinalIgnoreCase))
+                {
+                    return (false, $"Path contains protected Windows system directory '{segment}'.");
+                }
             }
 
-            // Block targeting the root of C:\ProgramData directly
-            if (normalizedFull.Equals(@"C:\ProgramData", StringComparison.OrdinalIgnoreCase))
+            // Block targeting the root of ProgramData directly (using dynamic SpecialFolder)
+            var commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            var programDataRoot = string.IsNullOrWhiteSpace(commonAppData) ? @"C:\ProgramData" : commonAppData;
+            var fullProgramData = Path.GetFullPath(programDataRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (normalizedFull.Equals(fullProgramData, StringComparison.OrdinalIgnoreCase) ||
+                normalizedFull.Equals(@"C:\ProgramData", StringComparison.OrdinalIgnoreCase))
             {
-                return (false, "Targeting the root 'C:\\ProgramData' directory is strictly forbidden.");
+                return (false, $"Targeting the root '{programDataRoot}' directory is strictly forbidden.");
             }
 
             // Prevent setting CustomRootPath directly to the global SftpRoot container itself
@@ -339,6 +349,8 @@ public static class SecurityValidator
                 progFiles,
                 progFilesX86,
                 sys32,
+                Path.Combine(programDataRoot, "ssh"),
+                Path.Combine(programDataRoot, "Microsoft"),
                 @"C:\ProgramData\ssh",
                 @"C:\ProgramData\Microsoft",
                 @"C:\Windows",

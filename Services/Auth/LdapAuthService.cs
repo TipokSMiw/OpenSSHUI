@@ -573,8 +573,10 @@ public class LdapAuthService : ILdapAuthService
         }
         else
         {
-            // For Windows Active Directory on cleartext port 389, Negotiate (NTLM/Kerberos) is required
+            // For Windows Active Directory on cleartext port 389, Negotiate with Signing & Sealing protects against tampering/downgrade
             connection.AuthType = AuthType.Negotiate;
+            connection.SessionOptions.Signing = true;
+            connection.SessionOptions.Sealing = true;
         }
 
         return connection;
@@ -896,6 +898,41 @@ public class LdapAuthService : ILdapAuthService
                 {
                     return true;
                 }
+            }
+
+            // Nested AD group fallback via LDAP_MATCHING_RULE_IN_CHAIN (1.2.840.113556.1.4.1941)
+            string? resolvedGroupDn = targetGroup.Contains('=') ? targetGroup : null;
+            if (string.IsNullOrEmpty(resolvedGroupDn))
+            {
+                var safeGroup = SecurityValidator.EscapeLdapFilter(targetGroup);
+                var grpSearch = new SearchRequest(
+                    config.BaseDn,
+                    $"(&(objectCategory=group)(|(cn={safeGroup})(sAMAccountName={safeGroup})))",
+                    SearchScope.Subtree,
+                    "distinguishedName")
+                {
+                    SizeLimit = 1
+                };
+                var grpResp = (SearchResponse)connection.SendRequest(grpSearch);
+                if (grpResp.Entries.Count > 0)
+                {
+                    resolvedGroupDn = grpResp.Entries[0].DistinguishedName;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(resolvedGroupDn))
+            {
+                var safeGroupDn = SecurityValidator.EscapeLdapFilter(resolvedGroupDn);
+                var nestedReq = new SearchRequest(
+                    config.BaseDn,
+                    $"(&(objectCategory=person)(objectClass=user)(sAMAccountName={safeUsername})(memberOf:1.2.840.113556.1.4.1941:={safeGroupDn}))",
+                    SearchScope.Subtree,
+                    "sAMAccountName")
+                {
+                    SizeLimit = 1
+                };
+                var nestedResp = (SearchResponse)connection.SendRequest(nestedReq);
+                return nestedResp.Entries.Count > 0;
             }
 
             return false;

@@ -17,6 +17,7 @@ using Xunit;
 
 namespace OpensshUI.Tests;
 
+[Collection("StaticSecurityState")]
 public class PerformanceAndResilienceTests : IDisposable
 {
     private readonly string _testRoot;

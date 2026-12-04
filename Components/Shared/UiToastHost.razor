@@ -19,6 +19,7 @@
 
 @code {
     private readonly Dictionary<Guid, CancellationTokenSource> _timers = new();
+    private readonly object _timerLock = new();
 
     protected override void OnInitialized()
     {
@@ -26,33 +27,48 @@
         L.OnLanguageChanged += HandleLanguageChanged;
     }
 
-    private void HandleLanguageChanged() => _ = InvokeAsync(StateHasChanged);
+    private void HandleLanguageChanged()
+    {
+        try
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException) { }
+    }
 
     private void HandleToastsChanged()
     {
-        var activeIds = ToastService.Toasts.Select(t => t.Id).ToHashSet();
+        var snapshot = ToastService.Toasts.ToList();
+        var activeIds = snapshot.Select(t => t.Id).ToHashSet();
 
-        foreach (var existingId in _timers.Keys.Where(id => !activeIds.Contains(id)).ToList())
+        lock (_timerLock)
         {
-            if (_timers.Remove(existingId, out var oldCts))
+            foreach (var existingId in _timers.Keys.Where(id => !activeIds.Contains(id)).ToList())
             {
-                oldCts.Cancel();
-                oldCts.Dispose();
+                if (_timers.Remove(existingId, out var oldCts))
+                {
+                    try { oldCts.Cancel(); } catch { }
+                    oldCts.Dispose();
+                }
+            }
+
+            foreach (var toast in snapshot)
+            {
+                if (!_timers.ContainsKey(toast.Id))
+                {
+                    var cts = new CancellationTokenSource();
+                    _timers[toast.Id] = cts;
+                    var delayMs = toast.Level is ToastLevel.Danger or ToastLevel.Warning ? 6000 : 4000;
+                    _ = ScheduleAutoDismissAsync(toast.Id, delayMs, cts.Token);
+                }
             }
         }
 
-        foreach (var toast in ToastService.Toasts)
+        try
         {
-            if (!_timers.ContainsKey(toast.Id))
-            {
-                var cts = new CancellationTokenSource();
-                _timers[toast.Id] = cts;
-                var delayMs = toast.Level is ToastLevel.Danger or ToastLevel.Warning ? 6000 : 4000;
-                _ = ScheduleAutoDismissAsync(toast.Id, delayMs, cts.Token);
-            }
+            _ = InvokeAsync(StateHasChanged);
         }
-
-        _ = InvokeAsync(StateHasChanged);
+        catch (ObjectDisposedException) { }
     }
 
     private async Task ScheduleAutoDismissAsync(Guid id, int delayMs, CancellationToken token)
@@ -67,7 +83,11 @@
         }
         catch (OperationCanceledException)
         {
-            // Dismissed manually or disposed
+            // Dismissed manually, disposed, or circuit shutting down
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed
         }
     }
 
@@ -94,11 +114,14 @@
         ToastService.OnChange -= HandleToastsChanged;
         L.OnLanguageChanged -= HandleLanguageChanged;
 
-        foreach (var cts in _timers.Values)
+        lock (_timerLock)
         {
-            cts.Cancel();
-            cts.Dispose();
+            foreach (var cts in _timers.Values)
+            {
+                try { cts.Cancel(); } catch { }
+                cts.Dispose();
+            }
+            _timers.Clear();
         }
-        _timers.Clear();
     }
 }

@@ -184,6 +184,10 @@ public static class SshKeyConverter
                 {
                     return (false, "Invalid Ed25519 SSH key: public key payload must be exactly 32 bytes.");
                 }
+                if (offset != span.Length)
+                {
+                    return (false, "Malformed Ed25519 SSH key: unexpected trailing bytes in wire payload.");
+                }
                 return (true, null);
 
             case "ssh-rsa":
@@ -191,6 +195,23 @@ public static class SshKeyConverter
                     !TryReadRfc4251Field(span, ref offset, out var rsaMod) || rsaMod.Length < 1)
                 {
                     return (false, "Malformed RSA SSH public key payload.");
+                }
+                if (offset != span.Length)
+                {
+                    return (false, "Malformed RSA SSH key: unexpected trailing bytes in wire payload.");
+                }
+
+                // Validate RSA exponent (positive mpint, odd, >= 3)
+                if ((rsaExp[0] & 0x80) != 0)
+                {
+                    return (false, "Invalid RSA SSH public key: negative exponent.");
+                }
+                int expStart = 0;
+                while (expStart < rsaExp.Length && rsaExp[expStart] == 0) expStart++;
+                var sigExp = rsaExp.Slice(expStart);
+                if (sigExp.Length == 0 || (sigExp.Length == 1 && sigExp[0] < 3) || (sigExp[^1] & 1) == 0)
+                {
+                    return (false, "Invalid RSA SSH public key: exponent must be an odd integer >= 3.");
                 }
 
                 // Strip leading 0x00 sign bytes from mpint modulus before computing key bit length
@@ -217,9 +238,13 @@ public static class SshKeyConverter
             case "ecdsa-sha2-nistp384":
             case "ecdsa-sha2-nistp521":
                 if (!TryReadRfc4251Field(span, ref offset, out var curveBytes) ||
-                    !TryReadRfc4251Field(span, ref offset, out var ecPoint) || ecPoint.Length < 33)
+                    !TryReadRfc4251Field(span, ref offset, out var ecPoint))
                 {
                     return (false, "Malformed ECDSA SSH public key payload.");
+                }
+                if (offset != span.Length)
+                {
+                    return (false, "Malformed ECDSA SSH key: unexpected trailing bytes in wire payload.");
                 }
 
                 var curveName = Encoding.ASCII.GetString(curveBytes).ToLowerInvariant();
@@ -227,6 +252,18 @@ public static class SshKeyConverter
                 if (!string.Equals(curveName, expectedCurve, StringComparison.OrdinalIgnoreCase))
                 {
                     return (false, $"ECDSA curve identifier ('{curveName}') does not match '{expectedCurve}'.");
+                }
+
+                int expectedPointLen = wireType switch
+                {
+                    "ecdsa-sha2-nistp256" => 65,
+                    "ecdsa-sha2-nistp384" => 97,
+                    "ecdsa-sha2-nistp521" => 133,
+                    _ => 0
+                };
+                if (ecPoint.Length != expectedPointLen || ecPoint[0] != 0x04)
+                {
+                    return (false, $"Invalid ECDSA '{expectedCurve}' point encoding (expected {expectedPointLen}-byte uncompressed SEC1 point starting with 0x04).");
                 }
                 return (true, null);
 
@@ -243,6 +280,7 @@ public static class SshKeyConverter
             var sbBase64 = new StringBuilder();
             string? comment = null;
             bool inKey = false;
+            bool inHeaderContinuation = false;
 
             foreach (var line in lines)
             {
@@ -258,15 +296,23 @@ public static class SshKeyConverter
                 }
                 if (!inKey) continue;
 
+                if (inHeaderContinuation)
+                {
+                    inHeaderContinuation = trimmed.EndsWith('\\');
+                    continue;
+                }
+
                 if (trimmed.StartsWith("Comment:", StringComparison.OrdinalIgnoreCase))
                 {
                     comment = trimmed.Substring(8).Trim().Trim('"');
+                    inHeaderContinuation = trimmed.EndsWith('\\');
                     continue;
                 }
 
                 // Ignore other headers like Subject: etc.
                 if (trimmed.Contains(':') && !trimmed.Contains('/'))
                 {
+                    inHeaderContinuation = trimmed.EndsWith('\\');
                     continue;
                 }
 

@@ -77,6 +77,7 @@ if (-not (Test-Path "IIS:\AppPools\$AppPoolName")) {
 Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name managedRuntimeVersion -Value ""
 Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.identityType -Value "LocalSystem"
 Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
 Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.loadUserProfile -Value $true
 
 # 5. Create/Update Website on target port

@@ -70,10 +70,24 @@ public class SshEventLogService : ISshEventLogService, IOpenSshLogService
                             continue;
                         }
 
-                        var rawDesc = eventRecord.FormatDescription() ?? string.Empty;
+                        string rawDesc;
+                        try
+                        {
+                            rawDesc = eventRecord.FormatDescription() ?? string.Empty;
+                        }
+                        catch
+                        {
+                            rawDesc = string.Empty;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(rawDesc) && eventRecord.Properties != null && eventRecord.Properties.Count > 0)
+                        {
+                            rawDesc = string.Join(" ", eventRecord.Properties.Select(p => p.Value?.ToString()).Where(s => !string.IsNullOrWhiteSpace(s)));
+                        }
+
                         var level = eventRecord.LevelDisplayName ?? "Information";
 
-                        var entry = SshLogParser.Parse(rawDesc, time, eventRecord.Id, level, eventRecord.RecordId);
+                        var entry = SshLogParser.Parse(rawDesc, time, eventRecord.Id, level, eventRecord.RecordId, filter.Language);
 
                         // Filtering by category
                         if (filter.Category.HasValue && entry.EventType != filter.Category.Value)
@@ -170,7 +184,7 @@ public class SshEventLogService : ISshEventLogService, IOpenSshLogService
             if (toUtc.HasValue && eventTime > toUtc.Value)
                 continue;
 
-            var entry = SshLogParser.Parse(sample.Msg, eventTime, sample.Id, sample.Level, recordId++);
+            var entry = SshLogParser.Parse(sample.Msg, eventTime, sample.Id, sample.Level, recordId++, filter.Language);
 
             if (filter.Category.HasValue && entry.EventType != filter.Category.Value)
                 continue;
@@ -273,11 +287,11 @@ public class SshEventLogService : ISshEventLogService, IOpenSshLogService
         return filter.TimePreset switch
         {
             SshTimePreset.Last1Hour => (now.AddHours(-1), null),
-            SshTimePreset.Today => (DateTime.UtcNow.Date, null),
+            SshTimePreset.Today => (DateTime.Today.ToUniversalTime(), null),
             SshTimePreset.Last7Days => (now.AddDays(-7), null),
             SshTimePreset.Custom => (
-                filter.FromDate.HasValue ? DateTime.SpecifyKind(filter.FromDate.Value.Date, DateTimeKind.Utc) : null,
-                filter.ToDate.HasValue ? DateTime.SpecifyKind(filter.ToDate.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc) : null
+                filter.FromDate.HasValue ? DateTime.SpecifyKind(filter.FromDate.Value.Date, DateTimeKind.Local).ToUniversalTime() : null,
+                filter.ToDate.HasValue ? DateTime.SpecifyKind(filter.ToDate.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Local).ToUniversalTime() : null
             ),
             _ => (now.AddHours(-1), null)
         };

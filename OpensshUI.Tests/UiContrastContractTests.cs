@@ -137,13 +137,13 @@ public class UiContrastContractTests
         string GetActionBadgeClass(string action)
         {
             if (action.StartsWith("USER_") || action.StartsWith("GROUP_"))
-                return "bg-primary-subtle text-primary border border-primary-subtle";
+                return "bg-primary-subtle text-primary-emphasis border border-primary-subtle";
             if (action.StartsWith("KEY_"))
                 return "bg-warning-subtle text-warning-emphasis border border-warning-subtle";
             if (action.StartsWith("SERVICE_") || action.StartsWith("ZEROCONFIG_"))
                 return "bg-info-subtle text-info-emphasis border border-info-subtle";
             if (action.StartsWith("FILE_") || action.StartsWith("FOLDER_"))
-                return "bg-success-subtle text-success border border-success-subtle";
+                return "bg-success-subtle text-success-emphasis border border-success-subtle";
             if (action.StartsWith("ADMIN_") || action.StartsWith("CONFIG_"))
                 return "bg-dark-subtle text-dark-emphasis border border-dark-subtle";
             return "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle";

@@ -395,7 +395,8 @@
     private string searchQuery = string.Empty;
 
     private int autoRefreshSeconds = 0;
-    private Timer? autoRefreshTimer;
+    private CancellationTokenSource? _autoRefreshCts;
+    private Task? _autoRefreshLoopTask;
 
     private SftpSessionInfo? confirmSessionTarget;
     private string? confirmUserTarget;
@@ -450,32 +451,59 @@
 
     private void OnAutoRefreshChanged()
     {
-        autoRefreshTimer?.Dispose();
-        autoRefreshTimer = null;
+        StopAutoRefreshLoop();
 
         if (autoRefreshSeconds > 0)
         {
-            autoRefreshTimer = new Timer(async _ =>
+            _autoRefreshCts = new CancellationTokenSource();
+            var ct = _autoRefreshCts.Token;
+            var intervalSeconds = autoRefreshSeconds;
+            _autoRefreshLoopTask = RunAutoRefreshLoopAsync(intervalSeconds, ct);
+        }
+    }
+
+    private void StopAutoRefreshLoop()
+    {
+        if (_autoRefreshCts != null)
+        {
+            try { _autoRefreshCts.Cancel(); } catch { }
+            _autoRefreshCts.Dispose();
+            _autoRefreshCts = null;
+        }
+        _autoRefreshLoopTask = null;
+    }
+
+    private async Task RunAutoRefreshLoopAsync(int intervalSeconds, CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(intervalSeconds));
+            while (await timer.WaitForNextTickAsync(ct))
             {
                 await InvokeAsync(async () =>
                 {
                     if (!SessionState.EnsureAuthenticated())
                     {
-                        autoRefreshTimer?.Dispose();
-                        autoRefreshTimer = null;
+                        autoRefreshSeconds = 0;
+                        StopAutoRefreshLoop();
                         StateHasChanged();
                         return;
                     }
 
-                    try
+                    if (!isLoading)
                     {
-                        overview = await SessionService.GetActiveSessionsAsync(forceMock: isDemoMode);
-                        StateHasChanged();
+                        try
+                        {
+                            overview = await SessionService.GetActiveSessionsAsync(forceMock: isDemoMode);
+                            StateHasChanged();
+                        }
+                        catch { }
                     }
-                    catch { }
                 });
-            }, null, TimeSpan.FromSeconds(autoRefreshSeconds), TimeSpan.FromSeconds(autoRefreshSeconds));
+            }
         }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private void PromptDisconnectSingle(SftpSessionInfo session)
@@ -501,28 +529,32 @@
         var target = confirmSessionTarget;
         confirmSessionTarget = null;
 
-        if (isDemoMode)
+        try
         {
-            if (overview != null)
+            if (isDemoMode)
             {
-                overview.Sessions.RemoveAll(s =>
-                    string.Equals(s.SessionId, target.SessionId, StringComparison.Ordinal) ||
-                    (target.ProcessId > 0 && s.ProcessId == target.ProcessId && string.Equals(s.Username, target.Username, StringComparison.OrdinalIgnoreCase)));
-                RecalculateDemoOverviewTotals();
+                if (overview != null)
+                {
+                    overview.Sessions.RemoveAll(s =>
+                        string.Equals(s.SessionId, target.SessionId, StringComparison.Ordinal) ||
+                        (target.ProcessId > 0 && s.ProcessId == target.ProcessId && string.Equals(s.Username, target.Username, StringComparison.OrdinalIgnoreCase)));
+                    RecalculateDemoOverviewTotals();
+                }
+
+                var msg = $"[Demo] Terminated SFTP session '{target.SessionId}' for '{target.Username}' ({target.RemoteIp}:{target.RemotePort}).";
+                await AuditService.LogAsync("SESSION_TERMINATE", msg, true, op, SessionState.ClientIp);
+                SetAlert(msg, true);
+                return;
             }
 
-            var msg = $"[Demo] Terminated SFTP session '{target.SessionId}' for '{target.Username}' ({target.RemoteIp}:{target.RemotePort}).";
-            await AuditService.LogAsync("SESSION_TERMINATE", msg, true, op);
-            isTerminating = false;
-            SetAlert(msg, true);
-            return;
+            var (ok, liveMsg) = await SessionService.TerminateSessionAsync(target, op);
+            SetAlert(liveMsg, ok);
+            await LoadSessions();
         }
-
-        var (ok, liveMsg) = await SessionService.TerminateSessionAsync(target, op);
-        isTerminating = false;
-
-        SetAlert(liveMsg, ok);
-        await LoadSessions();
+        finally
+        {
+            isTerminating = false;
+        }
     }
 
     private async Task ExecuteDisconnectUser()
@@ -535,27 +567,31 @@
         var targetUser = confirmUserTarget;
         confirmUserTarget = null;
 
-        if (isDemoMode)
+        try
         {
-            int removed = 0;
-            if (overview != null)
+            if (isDemoMode)
             {
-                removed = overview.Sessions.RemoveAll(s => string.Equals(s.Username, targetUser, StringComparison.OrdinalIgnoreCase));
-                RecalculateDemoOverviewTotals();
+                int removed = 0;
+                if (overview != null)
+                {
+                    removed = overview.Sessions.RemoveAll(s => string.Equals(s.Username, targetUser, StringComparison.OrdinalIgnoreCase));
+                    RecalculateDemoOverviewTotals();
+                }
+
+                var msg = $"[Demo] Terminated {removed} SFTP session(s) for user '{targetUser}'.";
+                await AuditService.LogAsync("SESSION_TERMINATE_USER", msg, true, op, SessionState.ClientIp);
+                SetAlert(msg, true);
+                return;
             }
 
-            var msg = $"[Demo] Terminated {removed} SFTP session(s) for user '{targetUser}'.";
-            await AuditService.LogAsync("SESSION_TERMINATE_USER", msg, true, op);
-            isTerminating = false;
-            SetAlert(msg, true);
-            return;
+            var (ok, liveMsg) = await SessionService.TerminateUserSessionsAsync(targetUser, op);
+            SetAlert(liveMsg, ok);
+            await LoadSessions();
         }
-
-        var (ok, liveMsg) = await SessionService.TerminateUserSessionsAsync(targetUser, op);
-        isTerminating = false;
-
-        SetAlert(liveMsg, ok);
-        await LoadSessions();
+        finally
+        {
+            isTerminating = false;
+        }
     }
 
     private void RecalculateDemoOverviewTotals()
@@ -608,7 +644,6 @@
     public void Dispose()
     {
         L.OnLanguageChanged -= StateHasChanged;
-        autoRefreshTimer?.Dispose();
-        autoRefreshTimer = null;
+        StopAutoRefreshLoop();
     }
 }

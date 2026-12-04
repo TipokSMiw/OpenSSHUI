@@ -59,13 +59,15 @@ public class SftpUserService : ISftpUserService
 
     public async Task<SftpUser?> GetUserAsync(string username)
     {
+        if (string.IsNullOrWhiteSpace(username)) return null;
+        var cleanLower = username.Trim().ToLowerInvariant();
         await using var db = await _dbFactory.CreateDbContextAsync();
         return await db.SftpUsers
             .AsNoTracking()
             .Include(u => u.PublicKeys)
             .Include(u => u.UserGroups)
                 .ThenInclude(ug => ug.Group)
-            .FirstOrDefaultAsync(u => u.Username == username);
+            .FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
     }
 
     public async Task<(bool Success, string Message)> CreateUserAsync(CreateUserRequest request, string op = "admin")
@@ -77,6 +79,7 @@ public class SftpUserService : ISftpUserService
         }
 
         var cleanUsername = request.Username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
 
         if (!string.IsNullOrWhiteSpace(request.CustomRootPath))
         {
@@ -105,11 +108,12 @@ public class SftpUserService : ISftpUserService
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync();
-        if (await db.SftpUsers.AnyAsync(u => u.Username == cleanUsername))
+        if (await db.SftpUsers.AnyAsync(u => u.Username.ToLower() == cleanLower))
         {
             return (false, $"User '{cleanUsername}' already exists.");
         }
 
+        bool createdLocalOsUser = false;
         try
         {
             // 1. If LocalWindows user, create local Windows user and add to SFTP-Users group
@@ -133,6 +137,7 @@ public class SftpUserService : ISftpUserService
                     await _auditService.LogAsync("USER_CREATE_FAIL", $"Failed to create OS user '{cleanUsername}'", false, op);
                     return (false, "Failed to create local Windows account. Ensure the application is running as Administrator.");
                 }
+                createdLocalOsUser = true;
             }
             else if (request.AccountType == SftpAccountType.ActiveDirectory)
             {
@@ -230,6 +235,10 @@ public class SftpUserService : ISftpUserService
         }
         catch (Exception ex)
         {
+            if (createdLocalOsUser)
+            {
+                try { _windowsUserManager.DeleteLocalUser(cleanUsername); } catch { }
+            }
             _logger.LogError(ex, "Failed to create user {User}", cleanUsername);
             await _auditService.LogAsync("USER_CREATE_ERROR", $"Exception creating user '{cleanUsername}': {ex.Message}", false, op);
             return (false, $"Error creating user: {ex.Message}");
@@ -244,11 +253,12 @@ public class SftpUserService : ISftpUserService
             return (false, userErr!);
         }
 
+        var cleanLower = request.Username.Trim().ToLowerInvariant();
         await using var db = await _dbFactory.CreateDbContextAsync();
         var user = await db.SftpUsers
             .Include(u => u.UserGroups)
                 .ThenInclude(ug => ug.Group)
-            .FirstOrDefaultAsync(u => u.Username == request.Username);
+            .FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
 
         if (user == null) return (false, "User not found.");
 
@@ -349,6 +359,7 @@ public class SftpUserService : ISftpUserService
         if (!okUser) return (false, userErr!);
 
         var cleanUsername = username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
         if (_windowsUserManager.IsPrivilegedLocalAccount(cleanUsername))
         {
             return (false, $"Refusing to modify privileged or built-in Windows account '{cleanUsername}'.");
@@ -359,58 +370,63 @@ public class SftpUserService : ISftpUserService
             .Include(u => u.PublicKeys)
             .Include(u => u.UserGroups)
                 .ThenInclude(ug => ug.Group)
-            .FirstOrDefaultAsync(u => u.Username == cleanUsername);
+            .FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
         if (user == null) return (false, "User not found.");
 
+        var canonicalDbUsername = user.Username;
         user.IsActive = isActive;
         await db.SaveChangesAsync();
 
         if (user.AccountType == SftpAccountType.LocalWindows)
         {
-            bool osUpdated = _windowsUserManager.CreateOrUpdateLocalUser(cleanUsername, "", isActive);
+            bool osUpdated = _windowsUserManager.CreateOrUpdateLocalUser(canonicalDbUsername, "", isActive);
             if (!osUpdated)
             {
-                _logger.LogWarning("OS user status update returned false for {Username} (IsActive={IsActive})", cleanUsername, isActive);
+                _logger.LogWarning("OS user status update returned false for {Username} (IsActive={IsActive})", canonicalDbUsername, isActive);
             }
         }
         else if (user.AccountType == SftpAccountType.ActiveDirectory)
         {
             if (isActive)
             {
-                _windowsUserManager.AddUserToLocalGroup("SFTP-Users", cleanUsername);
+                _windowsUserManager.AddUserToLocalGroup("SFTP-Users", canonicalDbUsername);
                 foreach (var ug in user.UserGroups)
                 {
                     if (ug.Group != null)
                     {
-                        _windowsUserManager.AddUserToLocalGroup(WindowsUserManager.ToOsGroupName(ug.Group.Name), cleanUsername);
+                        _windowsUserManager.AddUserToLocalGroup(WindowsUserManager.ToOsGroupName(ug.Group.Name), canonicalDbUsername);
                     }
                 }
             }
             else
             {
-                _windowsUserManager.RemoveUserFromLocalGroup("SFTP-Users", cleanUsername);
+                _windowsUserManager.RemoveUserFromLocalGroup("SFTP-Users", canonicalDbUsername);
                 foreach (var ug in user.UserGroups)
                 {
                     if (ug.Group != null)
                     {
-                        _windowsUserManager.RemoveUserFromLocalGroup(WindowsUserManager.ToOsGroupName(ug.Group.Name), cleanUsername);
+                        _windowsUserManager.RemoveUserFromLocalGroup(WindowsUserManager.ToOsGroupName(ug.Group.Name), canonicalDbUsername);
                     }
                 }
             }
         }
 
-        // Synchronize on-disk authorized keys so disabled accounts cannot authenticate via keypair
+        // Synchronize on-disk authorized keys inside lock using a fresh DB read to prevent TOCTOU resurrection of deleted keys
         await _userKeysSyncLock.WaitAsync();
         try
         {
             if (isActive)
             {
-                var allKeys = user.PublicKeys.Select(k => k.RawPublicKey).ToList();
-                _aclProvisioner.WriteUserKeysFile(_sshServiceManager.KeysPath, cleanUsername, allKeys);
+                await using var keyDb = await _dbFactory.CreateDbContextAsync();
+                var allKeys = await keyDb.SshPublicKeys
+                    .Where(k => k.Username.ToLower() == cleanLower)
+                    .Select(k => k.RawPublicKey)
+                    .ToListAsync();
+                _aclProvisioner.WriteUserKeysFile(_sshServiceManager.KeysPath, canonicalDbUsername, allKeys);
             }
             else
             {
-                _aclProvisioner.WriteUserKeysFile(_sshServiceManager.KeysPath, cleanUsername, Array.Empty<string>());
+                _aclProvisioner.WriteUserKeysFile(_sshServiceManager.KeysPath, canonicalDbUsername, Array.Empty<string>());
             }
         }
         finally
@@ -442,6 +458,7 @@ public class SftpUserService : ISftpUserService
         if (!okPass) return (false, passErr!);
 
         var cleanUsername = username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
         if (_windowsUserManager.IsPrivilegedLocalAccount(cleanUsername))
         {
             await _auditService.LogAsync("USER_PASSWORD_RESET_FAIL", $"Refused password reset for privileged Windows account '{cleanUsername}'", false, op);
@@ -449,7 +466,7 @@ public class SftpUserService : ISftpUserService
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync();
-        var user = await db.SftpUsers.FirstOrDefaultAsync(u => u.Username == cleanUsername);
+        var user = await db.SftpUsers.FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
         if (user == null) return (false, "User not found.");
 
         if (user.AccountType != SftpAccountType.LocalWindows)
@@ -474,6 +491,7 @@ public class SftpUserService : ISftpUserService
         if (!okUser) return (false, userErr!);
 
         var cleanUsername = username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
         if (_windowsUserManager.IsPrivilegedLocalAccount(cleanUsername))
         {
             await _auditService.LogAsync("USER_DELETE_FAIL", $"Refused deletion of privileged Windows account '{cleanUsername}'", false, op);
@@ -485,7 +503,7 @@ public class SftpUserService : ISftpUserService
             .Include(u => u.PublicKeys)
             .Include(u => u.UserGroups)
                 .ThenInclude(ug => ug.Group)
-            .FirstOrDefaultAsync(u => u.Username == cleanUsername);
+            .FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
 
         if (user == null) return (false, "User not found.");
 
@@ -598,10 +616,15 @@ public class SftpUserService : ISftpUserService
             _userKeysSyncLock.Release();
         }
 
-        // Delete files folder if requested and all junctions were safely detached
+        // Delete files folder if requested, path is safe, and all junctions were safely detached
         if (deleteFiles && allJunctionsDetachedSafely)
         {
-            if (Directory.Exists(userDir))
+            var (isSafeDeleteDir, dirErr) = SecurityValidator.ValidateSafeCustomPath(userDir, _sshServiceManager.SftpRoot);
+            if (!isSafeDeleteDir)
+            {
+                _logger.LogWarning("Refused recursive deletion of unsafe directory '{Dir}' for user '{User}': {Error}", userDir, cleanUsername, dirErr);
+            }
+            else if (Directory.Exists(userDir))
             {
                 try { Directory.Delete(userDir, true); } catch (Exception ex) { _logger.LogWarning(ex, "Could not delete user dir {Dir}", userDir); }
             }
@@ -628,6 +651,7 @@ public class SftpUserService : ISftpUserService
         }
 
         var cleanUsername = username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
         var parse = SshKeyConverter.ParseAndNormalizeKey(rawKey);
         if (!parse.IsSuccess)
         {
@@ -638,12 +662,18 @@ public class SftpUserService : ISftpUserService
             ? null
             : SecurityValidator.SanitizeSingleLine(comment);
 
+        var finalComment = safeCustomComment ?? parse.Comment;
+        var keyParts = parse.RawPublicKey.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var effectiveRawPublicKey = keyParts.Length >= 2
+            ? $"{keyParts[0]} {keyParts[1]}" + (string.IsNullOrWhiteSpace(finalComment) ? "" : $" {finalComment}")
+            : parse.RawPublicKey;
+
         SshPublicKey key;
         await _userKeysSyncLock.WaitAsync();
         try
         {
             await using var db = await _dbFactory.CreateDbContextAsync();
-            var user = await db.SftpUsers.Include(u => u.PublicKeys).FirstOrDefaultAsync(u => u.Username == cleanUsername);
+            var user = await db.SftpUsers.Include(u => u.PublicKeys).FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
             if (user == null) return (false, "User not found.", null);
 
             if (user.PublicKeys.Any(k => string.Equals(k.FingerprintSha256, parse.FingerprintSha256, StringComparison.OrdinalIgnoreCase)))
@@ -653,11 +683,11 @@ public class SftpUserService : ISftpUserService
 
             key = new SshPublicKey
             {
-                Username = cleanUsername,
+                Username = user.Username,
                 KeyType = parse.KeyType,
                 FingerprintSha256 = parse.FingerprintSha256,
-                RawPublicKey = parse.RawPublicKey,
-                Comment = safeCustomComment ?? parse.Comment,
+                RawPublicKey = effectiveRawPublicKey,
+                Comment = finalComment,
                 AddedAt = DateTime.UtcNow
             };
 
@@ -667,7 +697,7 @@ public class SftpUserService : ISftpUserService
             if (user.IsActive)
             {
                 var allKeys = user.PublicKeys.Select(k => k.RawPublicKey).ToList();
-                _aclProvisioner.WriteUserKeysFile(_sshServiceManager.KeysPath, cleanUsername, allKeys);
+                _aclProvisioner.WriteUserKeysFile(_sshServiceManager.KeysPath, user.Username, allKeys);
             }
         }
         finally
@@ -720,9 +750,10 @@ public class SftpUserService : ISftpUserService
         }
 
         var cleanUsername = request.Username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
         await using (var checkDb = await _dbFactory.CreateDbContextAsync())
         {
-            if (!await checkDb.SftpUsers.AsNoTracking().AnyAsync(u => u.Username == cleanUsername))
+            if (!await checkDb.SftpUsers.AsNoTracking().AnyAsync(u => u.Username.ToLower() == cleanLower))
             {
                 return (false, $"User '{cleanUsername}' not found.", null);
             }
@@ -744,7 +775,7 @@ public class SftpUserService : ISftpUserService
             await using var db = await _dbFactory.CreateDbContextAsync();
             var user = await db.SftpUsers
                 .Include(u => u.PublicKeys)
-                .FirstOrDefaultAsync(u => u.Username == cleanUsername);
+                .FirstOrDefaultAsync(u => u.Username.ToLower() == cleanLower);
 
             if (user == null)
             {

@@ -5,6 +5,8 @@
 @inject IAuditService AuditService
 @inject NavigationManager Navigation
 @inject ILocalizationService L
+@inject IHttpContextAccessor HttpContextAccessor
+@inject ILogger<MainLayout> Logger
 @implements IDisposable
 
 @if (!SessionState.IsAuthenticated || !SessionState.IsAdmin)
@@ -226,14 +228,29 @@ else
 
     protected override void OnInitialized()
     {
-        SessionState.OnChange += StateHasChanged;
+        var remoteIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+        if (!string.IsNullOrWhiteSpace(remoteIp))
+        {
+            SessionState.SetClientIp(remoteIp);
+        }
+
+        SessionState.OnChange += HandleStateChanged;
         UserSessionState.OnGlobalUserStatusChanged += HandleGlobalUserStatusChanged;
-        L.OnLanguageChanged += StateHasChanged;
+        L.OnLanguageChanged += HandleStateChanged;
         Navigation.LocationChanged += HandleLocationChanged;
         if (SessionState.IsAuthenticated)
         {
             RefreshServiceStatus();
         }
+    }
+
+    private void HandleStateChanged()
+    {
+        try
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException) { }
     }
 
     private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
@@ -256,7 +273,7 @@ else
         var currentCanonical = OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(SessionState.CurrentUsername);
         if (string.Equals(currentCanonical, affectedCanonicalUser, StringComparison.OrdinalIgnoreCase))
         {
-            _ = InvokeAsync(StateHasChanged);
+            SessionState.NotifyExternalChange();
         }
     }
 
@@ -301,7 +318,7 @@ else
             if (result.IsSuccess && result.IsAdmin)
             {
                 SessionState.SetUser(result.Username, result.DisplayName, result.IsAdmin, result.Role);
-                await AuditService.LogAsync("ADMIN_LOGIN", $"Admin login successful for '{result.Username}' (Role: {result.Role})", true, result.Username);
+                await AuditService.LogAsync("ADMIN_LOGIN", $"Admin login successful for '{result.Username}' (Role: {result.Role})", true, result.Username, SessionState.ClientIp);
 
                 loginPassword = "";
                 loginErrorMessage = null;
@@ -310,12 +327,13 @@ else
             else
             {
                 loginErrorMessage = result.ErrorMessage ?? L["Layout.AuthFailed"];
-                await AuditService.LogAsync("ADMIN_LOGIN_FAIL", $"Failed login attempt for '{loginUsername}': {loginErrorMessage}", false, loginUsername);
+                await AuditService.LogAsync("ADMIN_LOGIN_FAIL", $"Failed login attempt for '{loginUsername}': {loginErrorMessage}", false, loginUsername, SessionState.ClientIp);
             }
         }
         catch (Exception ex)
         {
-            loginErrorMessage = ex.Message;
+            Logger.LogError(ex, "Unexpected error during login for user {User}", OpensshUI.Services.Security.SecurityValidator.SanitizeSingleLine(loginUsername));
+            loginErrorMessage = L["Layout.AuthFailed"];
         }
         finally
         {
@@ -328,7 +346,7 @@ else
         var username = SessionState.CurrentUsername;
         if (!string.IsNullOrEmpty(username))
         {
-            await AuditService.LogAsync("ADMIN_LOGOUT", $"Admin '{username}' logged out.", true, username);
+            await AuditService.LogAsync("ADMIN_LOGOUT", $"Admin '{username}' logged out.", true, username, SessionState.ClientIp);
         }
         SessionState.Logout();
         serviceInfo = null;
@@ -339,9 +357,9 @@ else
 
     public void Dispose()
     {
-        SessionState.OnChange -= StateHasChanged;
+        SessionState.OnChange -= HandleStateChanged;
         UserSessionState.OnGlobalUserStatusChanged -= HandleGlobalUserStatusChanged;
-        L.OnLanguageChanged -= StateHasChanged;
+        L.OnLanguageChanged -= HandleStateChanged;
         Navigation.LocationChanged -= HandleLocationChanged;
     }
 }

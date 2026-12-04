@@ -41,6 +41,9 @@ public static partial class AppStrings
         Add(th, en, "Files.FolderCreated", "สร้างโฟลเดอร์เรียบร้อย", "Folder created successfully.");
         Add(th, en, "Files.UploadSuccess", "อัปโหลดไฟล์สำเร็จ", "File(s) uploaded successfully.");
         Add(th, en, "Files.DeletedSuccess", "ลบ '{0}' เรียบร้อย", "Deleted '{0}' successfully.");
+        Add(th, en, "Files.AccessDeniedDesc", "บทบาทของคุณ ({0}) ไม่มีสิทธิ์เข้าถึงหรือดาวน์โหลดไฟล์ของผู้ใช้ SFTP กรุณาติดต่อผู้ดูแลระบบระดับ Operator หรือ SuperAdmin", "Your role ({0}) does not have permission to browse or download SFTP user files. Operator or SuperAdmin role is required.");
+        Add(th, en, "Files.DownloadSizeLimitExceeded", "ไฟล์ '{0}' มีขนาดใหญ่เกินขีดจำกัดการดาวน์โหลดผ่านเว็บ (สูงสุด 100 MB) กรุณาดาวน์โหลดผ่านโปรแกรม SFTP Client โดยตรง", "File '{0}' exceeds the 100 MB web download limit. Please download it using an SFTP client directly.");
+        Add(th, en, "Files.OperationError", "ไม่สามารถดำเนินการได้ กรุณาตรวจสอบสิทธิ์และตำแหน่งไฟล์หรือติดต่อผู้ดูแลระบบ", "Operation failed. Please verify permissions and path validity or check server logs.");
 
         // Groups Page
         Add(th, en, "Groups.Title", "จัดการกลุ่มผู้ใช้งาน SFTP (SFTP Groups)", "SFTP Groups Management");
@@ -255,6 +258,7 @@ public static partial class AppStrings
         Add(th, en, "Users.PrivateKeyContentLabel", "เนื้อหา Private Key (OpenSSH Format)", "Private Key Content (OpenSSH Format)");
         Add(th, en, "Users.CopyPrivateKey", "คัดลอก Private Key", "Copy Private Key");
         Add(th, en, "Users.CopiedPrivateKey", "คัดลอกเรียบร้อยแล้ว!", "Copied!");
+        Add(th, en, "Users.CopyPrivateKeyFailed", "เบราว์เซอร์ไม่อนุญาตให้คัดลอกอัตโนมัติ (เช่น ใช้งานผ่าน HTTP) กรุณาคัดลอกข้อความด้วยตนเองหรือกดดาวน์โหลดไฟล์ .pem", "Clipboard access was blocked by the browser (e.g. non-HTTPS HTTP origin). Please copy manually or download the .pem file.");
         Add(th, en, "Users.SnippetAccordionTitle", "ตัวอย่างโค้ดคำสั่งสำหรับนำไปใส่ใน Automation Script", "Sample Automation Script Commands");
         Add(th, en, "Users.OneTimeAck", "ฉันได้ดาวน์โหลดหรือคัดลอก Private Key เรียบร้อยแล้ว และยอมรับว่าไม่สามารถเรียกดูซ้ำได้", "I have downloaded or copied the Private Key and understand it cannot be retrieved again.");
         Add(th, en, "Users.FinishSavedBtn", "เสร็จสิ้น / บันทึกเรียบร้อย", "Done / Close");

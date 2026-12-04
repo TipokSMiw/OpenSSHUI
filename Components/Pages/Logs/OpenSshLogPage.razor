@@ -19,11 +19,14 @@
             <p class="text-muted small mb-0">@L["SshLogs.Subtitle"]</p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <!-- Demo Mode Toggle -->
-            <button type="button" class="btn @(isDemoMode ? "btn-warning text-dark fw-bold" : "btn-outline-secondary") btn-sm" @onclick="ToggleDemoMode" title="@L["SshLogs.DemoTooltip"]">
-                <i class="bi @(isDemoMode ? "bi-check-circle-fill" : "bi-cpu")" aria-hidden="true"></i>
-                <span>@(isDemoMode ? L["SshLogs.DemoActive"] : L["SshLogs.DemoInactive"])</span>
-            </button>
+            @if (SessionState.CanManageSftp)
+            {
+                <!-- Demo Mode Toggle -->
+                <button type="button" class="btn @(isDemoMode ? "btn-warning text-dark fw-bold" : "btn-outline-secondary") btn-sm" @onclick="ToggleDemoMode" title="@L["SshLogs.DemoTooltip"]">
+                    <i class="bi @(isDemoMode ? "bi-check-circle-fill" : "bi-cpu")" aria-hidden="true"></i>
+                    <span>@(isDemoMode ? L["SshLogs.DemoActive"] : L["SshLogs.DemoInactive"])</span>
+                </button>
+            }
 
             <div class="d-flex align-items-center gap-1.5 border rounded-2 px-2 py-1 bg-white shadow-sm">
                 <i class="bi bi-clock-history text-muted small" aria-hidden="true"></i>
@@ -57,10 +60,13 @@
                     <strong>@L["SshLogs.DemoBannerTitle"]</strong> @L["SshLogs.DemoBannerDesc"]
                 </div>
             </div>
-            <button type="button" class="btn btn-outline-dark btn-sm py-0.5 px-2 text-nowrap" @onclick="ToggleDemoMode">
-                <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
-                <span>@L["SshLogs.BackToLive"]</span>
-            </button>
+            @if (SessionState.CanManageSftp)
+            {
+                <button type="button" class="btn btn-outline-dark btn-sm py-0.5 px-2 text-nowrap" @onclick="ToggleDemoMode">
+                    <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
+                    <span>@L["SshLogs.BackToLive"]</span>
+                </button>
+            }
         </div>
     }
 
@@ -73,10 +79,13 @@
                 <div class="flex-grow-1">
                     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                         <h2 class="h6 fw-bold mb-1">@(queryResult.ErrorMessage ?? L["SshLogs.FetchError"])</h2>
-                        <button type="button" class="btn btn-sm btn-outline-dark" @onclick="ToggleDemoMode">
-                            <i class="bi bi-cpu" aria-hidden="true"></i>
-                            <span>@L["SshLogs.SwitchToDemo"]</span>
-                        </button>
+                        @if (SessionState.CanManageSftp)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-dark" @onclick="ToggleDemoMode">
+                                <i class="bi bi-cpu" aria-hidden="true"></i>
+                                <span>@L["SshLogs.SwitchToDemo"]</span>
+                            </button>
+                        }
                     </div>
 
                     @if (queryResult.RequiresPermissionElevation)
@@ -372,7 +381,8 @@
     private bool isLoading;
     private bool isDemoMode = false;
     private int autoRefreshSeconds = 0;
-    private Timer? autoRefreshTimer;
+    private CancellationTokenSource? _autoRefreshCts;
+    private Task? _autoRefreshLoopTask;
 
     private bool HasActiveFilter =>
         filter.TimePreset != SshTimePreset.Today ||
@@ -386,22 +396,27 @@
         await LoadLogs();
     }
 
-    private async void OnLanguageChanged()
+    private void OnLanguageChanged() => _ = HandleLanguageChangedAsync();
+
+    private async Task HandleLanguageChangedAsync()
     {
-        await InvokeAsync(async () =>
+        try
         {
-            if (isDemoMode)
+            await InvokeAsync(async () =>
             {
                 await LoadLogs();
-            }
-            StateHasChanged();
-        });
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (TaskCanceledException) { }
     }
 
-    private void ToggleDemoMode()
+    private async Task ToggleDemoMode()
     {
+        if (!SessionState.CanManageSftp) return;
         isDemoMode = !isDemoMode;
-        _ = LoadLogs();
+        await LoadLogs();
     }
 
     private async Task LoadLogs()
@@ -410,6 +425,7 @@
         isLoading = true;
         try
         {
+            filter.Language = L.CurrentLanguage;
             if (isDemoMode)
             {
                 queryResult = SshLogService.GetMockLogs(filter);
@@ -465,19 +481,41 @@
 
     private void OnAutoRefreshChanged()
     {
-        autoRefreshTimer?.Dispose();
-        autoRefreshTimer = null;
+        StopAutoRefreshLoop();
 
         if (autoRefreshSeconds > 0)
         {
-            autoRefreshTimer = new Timer(async _ =>
+            _autoRefreshCts = new CancellationTokenSource();
+            var ct = _autoRefreshCts.Token;
+            var intervalSeconds = autoRefreshSeconds;
+            _autoRefreshLoopTask = RunAutoRefreshLoopAsync(intervalSeconds, ct);
+        }
+    }
+
+    private void StopAutoRefreshLoop()
+    {
+        if (_autoRefreshCts != null)
+        {
+            try { _autoRefreshCts.Cancel(); } catch { }
+            _autoRefreshCts.Dispose();
+            _autoRefreshCts = null;
+        }
+        _autoRefreshLoopTask = null;
+    }
+
+    private async Task RunAutoRefreshLoopAsync(int intervalSeconds, CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(intervalSeconds));
+            while (await timer.WaitForNextTickAsync(ct))
             {
                 await InvokeAsync(async () =>
                 {
                     if (!SessionState.EnsureAuthenticated())
                     {
-                        autoRefreshTimer?.Dispose();
-                        autoRefreshTimer = null;
+                        autoRefreshSeconds = 0;
+                        StopAutoRefreshLoop();
                         StateHasChanged();
                         return;
                     }
@@ -488,8 +526,10 @@
                         StateHasChanged();
                     }
                 });
-            }, null, TimeSpan.FromSeconds(autoRefreshSeconds), TimeSpan.FromSeconds(autoRefreshSeconds));
+            }
         }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private async Task ExportCsv()
@@ -501,9 +541,14 @@
         var prefix = isDemoMode ? "demo_" : "";
         var filename = $"{prefix}openssh_logs_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
 
-        using var stream = new MemoryStream(bytes);
-        using var streamRef = new DotNetStreamReference(stream);
-        await JS.InvokeVoidAsync("downloadFileFromStream", filename, streamRef);
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("downloadFileFromStream", filename, streamRef);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
     }
 
     private string GetBadgeClass(SshEventType type) => type switch
@@ -536,7 +581,6 @@
     public void Dispose()
     {
         L.OnLanguageChanged -= OnLanguageChanged;
-        autoRefreshTimer?.Dispose();
-        autoRefreshTimer = null;
+        StopAutoRefreshLoop();
     }
 }

@@ -25,6 +25,7 @@ namespace OpensshUI.Tests;
 /// Cross-Component & "Evil User" Security Test Suite (aligned with AGENT.md §3, §4, and §8 OWASP Top 10).
 /// Simulates adversarial/mischievous usage patterns across interacting modules.
 /// </summary>
+[Collection("StaticSecurityState")]
 public class EvilUserSecurityTests : IDisposable
 {
     private readonly SqliteConnection _connection;

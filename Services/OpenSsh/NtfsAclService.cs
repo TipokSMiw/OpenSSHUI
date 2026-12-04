@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 using OpensshUI.Models;
 using OpensshUI.Services.Security;
 
@@ -14,7 +16,7 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
 {
     private const int MaxResolvedAccountCacheSize = 500;
     private readonly ILogger<NtfsAclService> _logger;
-    private readonly ConcurrentDictionary<string, NTAccount> _resolvedAccountCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SecurityIdentifier> _resolvedAccountCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _keysFileLock = new();
 
     public NtfsAclService(ILogger<NtfsAclService> logger)
@@ -24,7 +26,7 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
 
     public int ResolvedAccountCacheCount => _resolvedAccountCache.Count;
 
-    private NTAccount? TryResolveAccount(string accountName)
+    private SecurityIdentifier? TryResolveAccount(string accountName)
     {
         if (string.IsNullOrWhiteSpace(accountName)) return null;
         var key = accountName.Trim();
@@ -37,9 +39,9 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
         try
         {
             var acc = new NTAccount(key);
-            _ = acc.Translate(typeof(SecurityIdentifier));
-            CacheResolvedAccount(key, acc);
-            return acc;
+            var sid = (SecurityIdentifier)acc.Translate(typeof(SecurityIdentifier));
+            CacheResolvedAccount(key, sid);
+            return sid;
         }
         catch (IdentityNotMappedException)
         {
@@ -49,9 +51,9 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                 try
                 {
                     var acc = new NTAccount(domain, key);
-                    _ = acc.Translate(typeof(SecurityIdentifier));
-                    CacheResolvedAccount(key, acc);
-                    return acc;
+                    var sid = (SecurityIdentifier)acc.Translate(typeof(SecurityIdentifier));
+                    CacheResolvedAccount(key, sid);
+                    return sid;
                 }
                 catch (IdentityNotMappedException) { }
             }
@@ -64,13 +66,13 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
         }
     }
 
-    private void CacheResolvedAccount(string key, NTAccount account)
+    private void CacheResolvedAccount(string key, SecurityIdentifier sid)
     {
         if (_resolvedAccountCache.Count >= MaxResolvedAccountCacheSize)
         {
             _resolvedAccountCache.Clear();
         }
-        _resolvedAccountCache[key] = account;
+        _resolvedAccountCache[key] = sid;
     }
 
     public (bool IsSafe, string? ErrorMessage) ValidateResolvedPathSafety(string path, string? sftpRootPath = null)
@@ -206,7 +208,9 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                 FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership |
                 FileSystemRights.WriteData | FileSystemRights.AppendData |
                 FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes |
-                FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles;
+                FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
+                (FileSystemRights)0x40000000 | // GENERIC_WRITE
+                (FileSystemRights)0x10000000;  // GENERIC_ALL
 
             var existingRules = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier));
             foreach (AuthorizationRule rule in existingRules)
@@ -304,6 +308,12 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
     {
         if (string.IsNullOrWhiteSpace(subDirPath))
             throw new ArgumentException("Subdirectory path cannot be empty.", nameof(subDirPath));
+
+        var (isSafeSub, subErr) = ValidateResolvedPathSafety(subDirPath);
+        if (!isSafeSub)
+        {
+            throw new SecurityException($"Unsafe subdirectory path: {subErr}");
+        }
 
         var canonicalSubDir = Path.GetFullPath(subDirPath);
         if (!Directory.Exists(canonicalSubDir))
@@ -435,9 +445,27 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                 var dirInfo = new DirectoryInfo(canonicalPath);
                 var security = dirInfo.GetAccessControl();
 
+                // Break inheritance so inherited drive ACEs (e.g. Authenticated Users: Modify on D:\)
+                // cannot bypass ReadOnly or cross-group isolation
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
                 var adminSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
                 var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+                var authUsersSid = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+                var worldSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
                 var targetAccount = TryResolveAccount(accountName);
+
+                // Strip any explicit broad built-in rules (Users / Authenticated Users / Everyone)
+                foreach (AuthorizationRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)))
+                {
+                    if (rule is FileSystemAccessRule fsRule &&
+                        fsRule.IdentityReference is SecurityIdentifier sid &&
+                        (sid == usersSid || sid == authUsersSid || sid == worldSid))
+                    {
+                        security.RemoveAccessRuleSpecific(fsRule);
+                    }
+                }
 
                 security.AddAccessRule(new FileSystemAccessRule(
                     adminSid,
@@ -452,6 +480,17 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                     PropagationFlags.None,
                     AccessControlType.Allow));
+
+                var currentIdentitySid = WindowsIdentity.GetCurrent().User;
+                if (currentIdentitySid != null && currentIdentitySid != adminSid && currentIdentitySid != systemSid)
+                {
+                    security.AddAccessRule(new FileSystemAccessRule(
+                        currentIdentitySid,
+                        FileSystemRights.FullControl,
+                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                        PropagationFlags.None,
+                        AccessControlType.Allow));
+                }
 
                 if (targetAccount != null)
                 {
@@ -662,41 +701,107 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                 Directory.CreateDirectory(parent);
             }
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cmd.exe",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add("mklink");
-            psi.ArgumentList.Add("/J");
-            psi.ArgumentList.Add(canonicalLink);
-            psi.ArgumentList.Add(canonicalTarget);
-
-            using var proc = new Process { StartInfo = psi };
-            proc.Start();
-            var outTask = proc.StandardOutput.ReadToEndAsync();
-            var errTask = proc.StandardError.ReadToEndAsync();
-            bool finished = proc.WaitForExit(5000);
-            if (!finished)
-            {
-                try { proc.Kill(true); } catch { }
-                _logger.LogWarning("mklink timed out creating junction from {Link} to {Target}", canonicalLink, canonicalTarget);
-                return false;
-            }
-            Task.WaitAll(new[] { outTask, errTask }, TimeSpan.FromMilliseconds(500));
-            if (proc.ExitCode != 0)
-            {
-                _logger.LogError("mklink failed ({Code}): {Error}", proc.ExitCode, errTask.Result);
-            }
-            return proc.ExitCode == 0;
+            return CreateDirectoryJunctionWin32(canonicalLink, canonicalTarget);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to create directory junction from {Link} to {Target}", linkPath, targetPath);
+            return false;
+        }
+    }
+
+    private const uint GENERIC_WRITE = 0x40000000;
+    private const uint FILE_SHARE_READ = 0x00000001;
+    private const uint FILE_SHARE_WRITE = 0x00000002;
+    private const uint FILE_SHARE_DELETE = 0x00000004;
+    private const uint OPEN_EXISTING = 3;
+    private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+    private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+    private const uint FSCTL_SET_REPARSE_POINT = 0x000900A4;
+    private const uint IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(
+        SafeFileHandle hDevice,
+        uint dwIoControlCode,
+        byte[] lpInBuffer,
+        int nInBufferSize,
+        IntPtr lpOutBuffer,
+        int nOutBufferSize,
+        out int lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    private bool CreateDirectoryJunctionWin32(string canonicalLink, string canonicalTarget)
+    {
+        bool createdDir = false;
+        try
+        {
+            if (!Directory.Exists(canonicalLink))
+            {
+                Directory.CreateDirectory(canonicalLink);
+                createdDir = true;
+            }
+
+            using var handle = CreateFileW(
+                canonicalLink,
+                GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero);
+
+            if (handle.IsInvalid)
+            {
+                int err = Marshal.GetLastWin32Error();
+                _logger.LogError("CreateFileW failed opening junction directory {Link} (Win32 Error: {Error})", canonicalLink, err);
+                if (createdDir) { try { Directory.Delete(canonicalLink); } catch { } }
+                return false;
+            }
+
+            var substituteName = @"\??\" + canonicalTarget;
+            var substituteBytes = Encoding.Unicode.GetBytes(substituteName);
+            var printBytes = Encoding.Unicode.GetBytes(canonicalTarget);
+
+            // REPARSE_DATA_BUFFER header (8 bytes) + MountPointReparseBuffer header (8 bytes) + strings + 2 null terminators (4 bytes)
+            int reparseDataLength = 8 + substituteBytes.Length + 2 + printBytes.Length + 2;
+            var buffer = new byte[8 + reparseDataLength];
+
+            BitConverter.TryWriteBytes(buffer.AsSpan(0, 4), IO_REPARSE_TAG_MOUNT_POINT);
+            BitConverter.TryWriteBytes(buffer.AsSpan(4, 2), (ushort)reparseDataLength);
+            BitConverter.TryWriteBytes(buffer.AsSpan(6, 2), (ushort)0); // Reserved
+            BitConverter.TryWriteBytes(buffer.AsSpan(8, 2), (ushort)0); // SubstituteNameOffset
+            BitConverter.TryWriteBytes(buffer.AsSpan(10, 2), (ushort)substituteBytes.Length);
+            BitConverter.TryWriteBytes(buffer.AsSpan(12, 2), (ushort)(substituteBytes.Length + 2)); // PrintNameOffset
+            BitConverter.TryWriteBytes(buffer.AsSpan(14, 2), (ushort)printBytes.Length);
+
+            Buffer.BlockCopy(substituteBytes, 0, buffer, 16, substituteBytes.Length);
+            Buffer.BlockCopy(printBytes, 0, buffer, 16 + substituteBytes.Length + 2, printBytes.Length);
+
+            if (!DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero))
+            {
+                int err = Marshal.GetLastWin32Error();
+                _logger.LogError("DeviceIoControl(FSCTL_SET_REPARSE_POINT) failed creating junction from {Link} to {Target} (Win32 Error: {Error})", canonicalLink, canonicalTarget, err);
+                if (createdDir) { try { Directory.Delete(canonicalLink); } catch { } }
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Win32 junction creation failed from {Link} to {Target}", canonicalLink, canonicalTarget);
+            if (createdDir) { try { Directory.Delete(canonicalLink); } catch { } }
             return false;
         }
     }
@@ -894,20 +999,14 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
     public void EnsureKeysDirectory(string keysPath)
     {
         Directory.CreateDirectory(keysPath);
+        var dirInfo = new DirectoryInfo(keysPath);
+        var adminSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+
         try
         {
-            var dirInfo = new DirectoryInfo(keysPath);
             var security = new DirectorySecurity();
             security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-
-            var adminSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-
-            try
-            {
-                security.SetOwner(adminSid);
-            }
-            catch { }
 
             security.AddAccessRule(new FileSystemAccessRule(
                 adminSid,
@@ -923,11 +1022,33 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                 PropagationFlags.None,
                 AccessControlType.Allow));
 
+            var currentIdentitySid = WindowsIdentity.GetCurrent().User;
+            if (currentIdentitySid != null && currentIdentitySid != adminSid && currentIdentitySid != systemSid)
+            {
+                security.AddAccessRule(new FileSystemAccessRule(
+                    currentIdentitySid,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+            }
+
             dirInfo.SetAccessControl(security);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not set ACL on keys directory {Path}. May require Administrator rights.", keysPath);
+            _logger.LogWarning(ex, "Could not set DACL on keys directory {Path}. May require Administrator rights.", keysPath);
+        }
+
+        try
+        {
+            var ownerSecurity = new DirectorySecurity();
+            ownerSecurity.SetOwner(adminSid);
+            dirInfo.SetAccessControl(ownerSecurity);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not set owner on keys directory {Path}. May require SeRestorePrivilege.", keysPath);
         }
     }
 
@@ -965,25 +1086,39 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
             {
                 File.WriteAllText(tempKeyFile, content);
 
+                var fileInfo = new FileInfo(tempKeyFile);
+                var adminSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+
                 try
                 {
-                    var fileInfo = new FileInfo(tempKeyFile);
                     var security = new FileSecurity();
                     security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-
-                    var adminSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                    var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-
-                    try { security.SetOwner(adminSid); } catch { }
-
                     security.AddAccessRule(new FileSystemAccessRule(adminSid, FileSystemRights.FullControl, AccessControlType.Allow));
                     security.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, AccessControlType.Allow));
+
+                    var currentIdentitySid = WindowsIdentity.GetCurrent().User;
+                    if (currentIdentitySid != null && currentIdentitySid != adminSid && currentIdentitySid != systemSid)
+                    {
+                        security.AddAccessRule(new FileSystemAccessRule(currentIdentitySid, FileSystemRights.FullControl, AccessControlType.Allow));
+                    }
 
                     fileInfo.SetAccessControl(security);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Could not set ACL on key file {Path}", keyFilePath);
+                    _logger.LogWarning(ex, "Could not set DACL on key file {Path}", keyFilePath);
+                }
+
+                try
+                {
+                    var ownerSecurity = new FileSecurity();
+                    ownerSecurity.SetOwner(adminSid);
+                    fileInfo.SetAccessControl(ownerSecurity);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not set owner on key file {Path}", keyFilePath);
                 }
 
                 File.Move(tempKeyFile, keyFilePath, overwrite: true);

@@ -1689,6 +1689,10 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
         {
             // Component disposed
         }
+        catch
+        {
+            // Ignore transient storage calculation failures in background task
+        }
     }
 
     public void Dispose()
@@ -2014,19 +2018,27 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
         }
 
         isSubmitting = true;
-        var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var result = await UserService.CreateUserAsync(newUser, op);
-        isSubmitting = false;
+        try
+        {
+            var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+            var result = await UserService.CreateUserAsync(newUser, op);
 
-        if (result.Success)
-        {
-            SetAlert(result.Message, true);
-            isCreateModalOpen = false;
-            await LoadData();
+            if (result.Success)
+            {
+                SetAlert(result.Message, true);
+                isCreateModalOpen = false;
+                newUser.Password = "";
+                confirmPassword = "";
+                await LoadData();
+            }
+            else
+            {
+                modalErrorMessage = result.Message;
+            }
         }
-        else
+        finally
         {
-            modalErrorMessage = result.Message;
+            isSubmitting = false;
         }
     }
 
@@ -2041,19 +2053,25 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
         }
 
         isSubmitting = true;
-        var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var result = await UserService.UpdateUserAsync(editUserRequest, op);
-        isSubmitting = false;
+        try
+        {
+            var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+            var result = await UserService.UpdateUserAsync(editUserRequest, op);
 
-        if (result.Success)
-        {
-            SetAlert(result.Message, true);
-            isEditModalOpen = false;
-            await LoadData();
+            if (result.Success)
+            {
+                SetAlert(result.Message, true);
+                isEditModalOpen = false;
+                await LoadData();
+            }
+            else
+            {
+                modalErrorMessage = result.Message;
+            }
         }
-        else
+        finally
         {
-            modalErrorMessage = result.Message;
+            isSubmitting = false;
         }
     }
 
@@ -2090,6 +2108,7 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
 
     private void SwitchKeyTab(string tab)
     {
+        if (tab != "list" && !SessionState.CanManageSftp) return;
         activeKeyTab = tab;
         genErrorMessage = null;
     }
@@ -2102,12 +2121,14 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
             return;
         }
         generatedResult = null;
+        genPassphrase = "";
         isKeyModalOpen = false;
     }
 
     private void CloseKeyGenerationResult()
     {
         generatedResult = null;
+        genPassphrase = "";
         hasConfirmedKeySaved = false;
         activeKeyTab = "list";
     }
@@ -2118,29 +2139,35 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
 
         isGeneratingKey = true;
         genErrorMessage = null;
-
-        var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var request = new GenerateAutomationKeyRequest
+        try
         {
-            Username = selectedUser.Username,
-            KeyType = genKeyType,
-            Comment = genComment,
-            Passphrase = string.IsNullOrWhiteSpace(genPassphrase) ? null : genPassphrase
-        };
+            var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+            var request = new GenerateAutomationKeyRequest
+            {
+                Username = selectedUser.Username,
+                KeyType = genKeyType,
+                Comment = genComment,
+                Passphrase = string.IsNullOrWhiteSpace(genPassphrase) ? null : genPassphrase
+            };
 
-        var (success, message, result) = await UserService.GenerateAutomationKeyAsync(request, op);
-        isGeneratingKey = false;
+            var (success, message, result) = await UserService.GenerateAutomationKeyAsync(request, op);
 
-        if (success && result != null)
-        {
-            generatedResult = result;
-            hasConfirmedKeySaved = false;
-            await LoadData();
-            selectedUser = users?.FirstOrDefault(u => u.Username == selectedUser.Username);
+            if (success && result != null)
+            {
+                generatedResult = result;
+                hasConfirmedKeySaved = false;
+                genPassphrase = "";
+                await LoadData();
+                selectedUser = users?.FirstOrDefault(u => u.Username == selectedUser.Username);
+            }
+            else
+            {
+                genErrorMessage = message;
+            }
         }
-        else
+        finally
         {
-            genErrorMessage = message;
+            isGeneratingKey = false;
         }
     }
 
@@ -2154,22 +2181,44 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
             $"{selectedUser.Username}_{comment}_id_{genKeyType}.pem",
             "id_automation.pem");
 
-        var bytes = System.Text.Encoding.UTF8.GetBytes(generatedResult.PrivateKeyPem);
-        using var stream = new MemoryStream(bytes);
-        using var streamRef = new DotNetStreamReference(stream);
-        await JSRuntime.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
+        try
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(generatedResult.PrivateKeyPem);
+            using var stream = new MemoryStream(bytes);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JSRuntime.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
     }
 
     private async Task CopyPrivateKeyToClipboard()
     {
         if (!SessionState.CanManageSftp) return;
         if (generatedResult == null) return;
-        await JSRuntime.InvokeVoidAsync("copyTextToClipboard", generatedResult.PrivateKeyPem);
-        copyKeyBtnText = L["Users.CopiedPrivateKey"];
-        StateHasChanged();
-        await Task.Delay(2000);
-        copyKeyBtnText = L["Users.CopyPrivateKey"];
-        StateHasChanged();
+
+        try
+        {
+            var copied = await JSRuntime.InvokeAsync<bool>("copyTextToClipboard", generatedResult.PrivateKeyPem);
+            if (copied)
+            {
+                copyKeyBtnText = L["Users.CopiedPrivateKey"];
+                StateHasChanged();
+                await Task.Delay(2000);
+                copyKeyBtnText = L["Users.CopyPrivateKey"];
+                StateHasChanged();
+            }
+            else
+            {
+                Toast.ShowError(L["Users.CopyPrivateKeyFailed"]);
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+        catch
+        {
+            Toast.ShowError(L["Users.CopyPrivateKeyFailed"]);
+        }
     }
 
     private string GetPemFileName()
@@ -2207,23 +2256,29 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
         if (!SessionState.CanManageSftp || selectedUser == null || keyParsePreview?.IsSuccess != true) return;
 
         isAddingKey = true;
-        var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
-        var finalComment = string.IsNullOrWhiteSpace(customPasteComment) ? keyParsePreview.Comment : customPasteComment.Trim();
-        var result = await UserService.AddPublicKeyAsync(selectedUser.Username, keyParsePreview.RawPublicKey, finalComment, op);
-        isAddingKey = false;
+        try
+        {
+            var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+            var finalComment = string.IsNullOrWhiteSpace(customPasteComment) ? keyParsePreview.Comment : customPasteComment.Trim();
+            var result = await UserService.AddPublicKeyAsync(selectedUser.Username, keyParsePreview.RawPublicKey, finalComment, op);
 
-        if (result.Success)
-        {
-            newRawKey = "";
-            customPasteComment = "";
-            keyParsePreview = null;
-            await LoadData();
-            selectedUser = users?.FirstOrDefault(u => u.Username == selectedUser.Username);
-            SetAlert(L["Users.KeyAddedSuccess"], true);
+            if (result.Success)
+            {
+                newRawKey = "";
+                customPasteComment = "";
+                keyParsePreview = null;
+                await LoadData();
+                selectedUser = users?.FirstOrDefault(u => u.Username == selectedUser.Username);
+                SetAlert(L["Users.KeyAddedSuccess"], true);
+            }
+            else
+            {
+                SetAlert(result.Message, false);
+            }
         }
-        else
+        finally
         {
-            SetAlert(result.Message, false);
+            isAddingKey = false;
         }
     }
 
@@ -2272,6 +2327,8 @@ $Batch | &amp; sftp.exe -i $KeyPath -b - "@(selectedUser.Username)@@localhost"</
         }
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
         var res = await UserService.ResetPasswordAsync(selectedUser.Username, newResetPassword, op);
+        newResetPassword = "";
+        confirmResetPassword = "";
         if (res.Success)
         {
             isResetPasswordModalOpen = false;

@@ -16,6 +16,7 @@ using OpensshUI.Services.Users;
 
 namespace OpensshUI.Tests;
 
+[Collection("StaticSecurityState")]
 public class SecurityHardeningTests
 {
     [Theory]

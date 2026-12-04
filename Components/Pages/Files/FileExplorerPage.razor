@@ -11,6 +11,7 @@
 @inject NavigationManager Navigation
 @inject ILocalizationService L
 @inject IToastService Toast
+@inject ILogger<FileExplorerPage> Logger
 @implements IDisposable
 
 <PageTitle>Web File Explorer - OpensshUI</PageTitle>
@@ -25,34 +26,50 @@
             </h1>
             <p class="text-muted small mb-0">@L["Files.Subtitle"]</p>
         </div>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-            <label for="files-target-select" class="small fw-bold text-secondary mb-0 d-inline-flex align-items-center gap-1">
-                <i class="bi @(IsGroupMode ? "bi-collection-fill text-primary" : "bi-person-badge text-primary")" aria-hidden="true"></i>
-                <span>@L["Files.SelectTarget"]</span>
-            </label>
-            <select id="files-target-select" class="form-select form-select-sm" style="min-width: 260px;" value="@SelectedTargetDropdownValue" @onchange="OnTargetChanged">
-                <option value="">@L["Files.SelectTargetOption"]</option>
-                @if (users != null && users.Count > 0)
-                {
-                    <optgroup label="@L["Files.OptGroupUsers"]">
-                        @foreach (var u in users)
-                        {
-                            <option value="user:@u.Username">@u.Username (@(string.IsNullOrEmpty(u.DisplayName) ? L["Files.NoDisplayName"] : u.DisplayName))</option>
-                        }
-                    </optgroup>
-                }
-                @if (groups != null && groups.Count > 0)
-                {
-                    <optgroup label="@L["Files.OptGroupGroups"]">
-                        @foreach (var g in groups)
-                        {
-                            <option value="group:@g.Name">@g.Name (@g.RootPath)</option>
-                        }
-                    </optgroup>
-                }
-            </select>
-        </div>
+        @if (SessionState.CanManageSftp)
+        {
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <label for="files-target-select" class="small fw-bold text-secondary mb-0 d-inline-flex align-items-center gap-1">
+                    <i class="bi @(IsGroupMode ? "bi-collection-fill text-primary" : "bi-person-badge text-primary")" aria-hidden="true"></i>
+                    <span>@L["Files.SelectTarget"]</span>
+                </label>
+                <select id="files-target-select" class="form-select form-select-sm" style="min-width: 260px;" value="@SelectedTargetDropdownValue" @onchange="OnTargetChanged">
+                    <option value="">@L["Files.SelectTargetOption"]</option>
+                    @if (users != null && users.Count > 0)
+                    {
+                        <optgroup label="@L["Files.OptGroupUsers"]">
+                            @foreach (var u in users)
+                            {
+                                <option value="user:@u.Username">@u.Username (@(string.IsNullOrEmpty(u.DisplayName) ? L["Files.NoDisplayName"] : u.DisplayName))</option>
+                            }
+                        </optgroup>
+                    }
+                    @if (groups != null && groups.Count > 0)
+                    {
+                        <optgroup label="@L["Files.OptGroupGroups"]">
+                            @foreach (var g in groups)
+                            {
+                                <option value="group:@g.Name">@g.Name (@g.RootPath)</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+            </div>
+        }
     </div>
+
+    @if (!SessionState.CanManageSftp)
+    {
+        <div class="alert alert-danger d-flex align-items-center gap-3 py-3 shadow-sm" role="alert">
+            <i class="bi bi-lock-fill fs-3" aria-hidden="true"></i>
+            <div>
+                <h2 class="h6 fw-bold mb-1">@L["Settings.AccessDeniedTitle"]</h2>
+                <p class="small mb-0">@L.Get("Files.AccessDeniedDesc", SessionState.Role)</p>
+            </div>
+        </div>
+    }
+    else
+    {
 
     @if (!string.IsNullOrEmpty(alertMessage))
     {
@@ -255,6 +272,7 @@
             </div>
         </div>
     }
+    }
 </div>
 
 <!-- Modal: New Folder -->
@@ -323,26 +341,42 @@
     private string? newFolderError;
     private string? _loadedTarget;
 
+    private const long MaxWebDownloadBytes = 100L * 1024 * 1024;
+
     protected override async Task OnInitializedAsync()
     {
         L.OnLanguageChanged += StateHasChanged;
+        UserSessionState.OnGlobalUserStatusChanged += HandleGlobalUserStatusChanged;
+        if (!SessionState.CanManageSftp) return;
         await LoadDropdownData();
+    }
+
+    private void HandleGlobalUserStatusChanged(string affectedCanonicalUser)
+    {
+        if (string.IsNullOrEmpty(SessionState.CurrentUsername)) return;
+        var currentCanonical = OpensshUI.Services.Security.SecurityValidator.ExtractCanonicalUsername(SessionState.CurrentUsername);
+        if (string.Equals(currentCanonical, affectedCanonicalUser, StringComparison.OrdinalIgnoreCase))
+        {
+            try { _ = InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
+        }
     }
 
     public void Dispose()
     {
         L.OnLanguageChanged -= StateHasChanged;
+        UserSessionState.OnGlobalUserStatusChanged -= HandleGlobalUserStatusChanged;
     }
 
     private async Task LoadDropdownData()
     {
-        if (!SessionState.EnsureAuthenticated()) return;
+        if (!SessionState.CanManageSftp) return;
         users = await UserService.GetAllUsersAsync();
         groups = await GroupService.GetAllGroupsAsync();
     }
 
     protected override async Task OnParametersSetAsync()
     {
+        if (!SessionState.CanManageSftp) return;
         var currentTarget = IsGroupMode ? $"group:{SelectedGroupName}" : $"user:{SelectedUsername}";
         if (!string.Equals(_loadedTarget, currentTarget, StringComparison.OrdinalIgnoreCase))
         {
@@ -363,6 +397,7 @@
 
     private async Task LoadPhysicalPath()
     {
+        if (!SessionState.CanManageSftp) return;
         try
         {
             if (IsGroupMode && !string.IsNullOrEmpty(SelectedGroupName))
@@ -386,6 +421,7 @@
 
     private void OnTargetChanged(ChangeEventArgs e)
     {
+        if (!SessionState.CanManageSftp) return;
         var rawValue = e.Value?.ToString() ?? "";
         if (rawValue.StartsWith("group:", StringComparison.OrdinalIgnoreCase))
         {
@@ -405,7 +441,7 @@
 
     private async Task LoadDirectoryContents()
     {
-        if (!SessionState.EnsureAuthenticated()) return;
+        if (!SessionState.CanManageSftp) return;
         if (string.IsNullOrWhiteSpace(CurrentTargetName)) return;
 
         isLoadingFiles = true;
@@ -423,7 +459,8 @@
         }
         catch (Exception ex)
         {
-            SetAlert(ex.Message, false);
+            Logger.LogWarning(ex, "Error listing directory contents for {Target} ({SubPath})", CurrentTargetName, currentSubPath);
+            SetAlert(L["Files.OperationError"], false);
             fileItems = new();
         }
         finally
@@ -434,12 +471,14 @@
 
     private async Task NavigateToPath(string relPath)
     {
+        if (!SessionState.CanManageSftp) return;
         currentSubPath = relPath;
         await LoadDirectoryContents();
     }
 
     private async Task NavigateUp()
     {
+        if (!SessionState.CanManageSftp) return;
         if (string.IsNullOrEmpty(currentSubPath)) return;
         var parts = currentSubPath.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length <= 1)
@@ -497,7 +536,7 @@
         catch (Exception ex)
         {
             var action = IsGroupMode ? "GROUP_FOLDER_CREATE_FAIL" : "FOLDER_CREATE_FAIL";
-            await AuditService.LogAsync(action, $"Failed to create folder '{folderName}' for '{CurrentTargetName}': {ex.Message}", false, op);
+            await AuditService.LogAsync(action, $"Failed to create folder '{folderName}' for '{CurrentTargetName}': {ex.Message}", false, op, SessionState.ClientIp);
             newFolderError = ex.Message;
         }
     }
@@ -516,12 +555,12 @@
                 if (IsGroupMode)
                 {
                     await FileBrowser.UploadGroupFileAsync(SelectedGroupName!, currentSubPath, file.Name, stream);
-                    await AuditService.LogAsync("GROUP_FILE_UPLOAD", $"Uploaded file '{file.Name}' ({FormatBytes(file.Size)}) to group '{SelectedGroupName}' (Path: '{currentSubPath}')", true, op);
+                    await AuditService.LogAsync("GROUP_FILE_UPLOAD", $"Uploaded file '{file.Name}' ({FormatBytes(file.Size)}) to group '{SelectedGroupName}' (Path: '{currentSubPath}')", true, op, SessionState.ClientIp);
                 }
                 else
                 {
                     await FileBrowser.UploadFileAsync(SelectedUsername!, currentSubPath, file.Name, stream);
-                    await AuditService.LogAsync("FILE_UPLOAD", $"Uploaded file '{file.Name}' ({FormatBytes(file.Size)}) to user '{SelectedUsername}' (Path: '{currentSubPath}')", true, op);
+                    await AuditService.LogAsync("FILE_UPLOAD", $"Uploaded file '{file.Name}' ({FormatBytes(file.Size)}) to user '{SelectedUsername}' (Path: '{currentSubPath}')", true, op, SessionState.ClientIp);
                 }
             }
             SetAlert(L["Files.UploadSuccess"], true);
@@ -530,8 +569,9 @@
         catch (Exception ex)
         {
             var action = IsGroupMode ? "GROUP_FILE_UPLOAD_FAIL" : "FILE_UPLOAD_FAIL";
-            await AuditService.LogAsync(action, $"Failed file upload for '{CurrentTargetName}': {ex.Message}", false, op);
-            SetAlert($"Upload Failed: {ex.Message}", false);
+            await AuditService.LogAsync(action, $"Failed file upload for '{CurrentTargetName}': {ex.Message}", false, op, SessionState.ClientIp);
+            Logger.LogWarning(ex, "File upload failed for {Target}", CurrentTargetName);
+            SetAlert(L["Files.OperationError"], false);
         }
         finally
         {
@@ -541,10 +581,16 @@
 
     private async Task DownloadFile(FileItemInfo item)
     {
-        if (!SessionState.EnsureAuthenticated()) return;
+        if (!SessionState.CanManageSftp) return;
         if (string.IsNullOrWhiteSpace(CurrentTargetName)) return;
 
         var op = string.IsNullOrEmpty(SessionState.CurrentUsername) ? "admin" : SessionState.CurrentUsername;
+        if (item.SizeBytes > MaxWebDownloadBytes)
+        {
+            SetAlert(L.Get("Files.DownloadSizeLimitExceeded", item.Name), false);
+            return;
+        }
+
         try
         {
             Stream stream;
@@ -557,20 +603,24 @@
                 stream = await FileBrowser.OpenReadStreamAsync(SelectedUsername!, item.RelativePath);
             }
 
+            var safeDownloadName = OpensshUI.Services.Security.SecurityValidator.SanitizeSafeFileName(item.Name, "download.dat");
             await using (stream)
             {
                 using var dotnetStreamRef = new DotNetStreamReference(stream);
-                await JS.InvokeVoidAsync("downloadFileFromStream", item.Name, dotnetStreamRef);
+                await JS.InvokeVoidAsync("downloadFileFromStream", safeDownloadName, dotnetStreamRef);
             }
 
             var action = IsGroupMode ? "GROUP_FILE_DOWNLOAD" : "FILE_DOWNLOAD";
-            await AuditService.LogAsync(action, $"Downloaded file '{item.RelativePath}' of '{CurrentTargetName}'", true, op);
+            await AuditService.LogAsync(action, $"Downloaded file '{item.RelativePath}' of '{CurrentTargetName}'", true, op, SessionState.ClientIp);
         }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
         catch (Exception ex)
         {
             var action = IsGroupMode ? "GROUP_FILE_DOWNLOAD_FAIL" : "FILE_DOWNLOAD_FAIL";
-            await AuditService.LogAsync(action, $"Failed to download '{item.RelativePath}' for '{CurrentTargetName}': {ex.Message}", false, op);
-            SetAlert($"Download Error: {ex.Message}", false);
+            await AuditService.LogAsync(action, $"Failed to download '{item.RelativePath}' for '{CurrentTargetName}': {ex.Message}", false, op, SessionState.ClientIp);
+            Logger.LogWarning(ex, "File download failed for {Target} ({Path})", CurrentTargetName, item.RelativePath);
+            SetAlert(L["Files.OperationError"], false);
         }
     }
 

@@ -34,12 +34,13 @@ public class SecureFileBrowserService : ISecureFileBrowserService
     private (string BasePath, bool IsDirectChroot) ResolveUserDirectoryInfo(string username)
     {
         var cleanUsername = username.Trim();
+        var cleanLower = cleanUsername.ToLowerInvariant();
         if (_dbFactory != null)
         {
             try
             {
                 using var db = _dbFactory.CreateDbContext();
-                var user = db.SftpUsers.AsNoTracking().FirstOrDefault(u => u.Username == cleanUsername);
+                var user = db.SftpUsers.AsNoTracking().FirstOrDefault(u => u.Username.ToLower() == cleanLower);
                 if (user != null)
                 {
                     if (user.AccessMode == SftpAccessMode.DirectChroot && !string.IsNullOrWhiteSpace(user.CustomRootPath))
@@ -66,12 +67,13 @@ public class SecureFileBrowserService : ISecureFileBrowserService
     private (string BasePath, bool IsDirectChroot) ResolveGroupDirectoryInfo(string groupName)
     {
         var cleanGroup = groupName.Trim();
+        var cleanLower = cleanGroup.ToLowerInvariant();
         if (_dbFactory != null)
         {
             try
             {
                 using var db = _dbFactory.CreateDbContext();
-                var group = db.SftpGroups.AsNoTracking().FirstOrDefault(g => g.Name == cleanGroup);
+                var group = db.SftpGroups.AsNoTracking().FirstOrDefault(g => g.Name.ToLower() == cleanLower);
                 if (group != null && !string.IsNullOrWhiteSpace(group.RootPath))
                 {
                     return (Path.GetFullPath(group.RootPath.Trim()), group.AccessMode == SftpAccessMode.DirectChroot);
@@ -84,6 +86,28 @@ public class SecureFileBrowserService : ISecureFileBrowserService
         }
 
         return (Path.GetFullPath(Path.Combine(GetEffectiveSftpRoot(), "groups", cleanGroup)), false);
+    }
+
+    private static void ValidateSubPathSegments(string cleanSubPath)
+    {
+        if (string.IsNullOrEmpty(cleanSubPath)) return;
+
+        if (cleanSubPath.Contains('~') || cleanSubPath.Contains(':') || cleanSubPath.Any(char.IsControl))
+        {
+            throw new SecurityException("Access Denied: Subpath contains forbidden NTFS ADS, 8.3 short-name, or control characters.");
+        }
+
+        var segments = cleanSubPath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var seg in segments)
+        {
+            var trimmed = seg.Trim();
+            if (trimmed == "." || trimmed == "..") continue;
+            var (okSeg, segErr) = SecurityValidator.ValidateFolderItemName(trimmed);
+            if (!okSeg)
+            {
+                throw new SecurityException($"Access Denied: {segErr}");
+            }
+        }
     }
 
     private string ResolveGroupBaseDirectory(string groupName) => ResolveGroupDirectoryInfo(groupName).BasePath;
@@ -110,6 +134,7 @@ public class SecureFileBrowserService : ISecureFileBrowserService
 
         // 3. Clean subPath and ensure target stays inside safeBase
         var cleanSubPath = (subPath ?? "").TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
+        ValidateSubPathSegments(cleanSubPath);
         var target = Path.GetFullPath(Path.Combine(safeBase, cleanSubPath))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
@@ -148,6 +173,7 @@ public class SecureFileBrowserService : ISecureFileBrowserService
 
         // 3. Clean subPath and ensure target stays inside safeBase
         var cleanSubPath = (subPath ?? "").TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
+        ValidateSubPathSegments(cleanSubPath);
         var target = Path.GetFullPath(Path.Combine(safeBase, cleanSubPath))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
@@ -196,6 +222,28 @@ public class SecureFileBrowserService : ISecureFileBrowserService
             checkDir = checkDir.Parent;
         }
 
+        // Also verify no ancestor directory above safeBase is an unsafe reparse point escaping to restricted system paths
+        var driveRoot = Path.GetPathRoot(normalizedBase)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var ancestorDir = new DirectoryInfo(normalizedBase).Parent;
+        while (ancestorDir != null &&
+               !string.Equals(ancestorDir.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), driveRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            if (ancestorDir.Exists && ancestorDir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                var resolvedAncestor = ancestorDir.ResolveLinkTarget(returnFinalTarget: true);
+                if (resolvedAncestor == null)
+                {
+                    throw new SecurityException("Access Denied: Unresolvable ancestor symbolic link or junction detected.");
+                }
+                var (isSafeAncestor, _) = SecurityValidator.ValidateSafeCustomPath(resolvedAncestor.FullName, GetEffectiveSftpRoot());
+                if (!isSafeAncestor)
+                {
+                    throw new SecurityException("Access Denied: Ancestor symbolic link or junction targets a restricted directory.");
+                }
+            }
+            ancestorDir = ancestorDir.Parent;
+        }
+
         var fileInfo = new FileInfo(target);
         if (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
         {
@@ -232,11 +280,12 @@ public class SecureFileBrowserService : ISecureFileBrowserService
 
         try
         {
+            var identifierLower = identifier.Trim().ToLowerInvariant();
             using var db = _dbFactory.CreateDbContext();
             var user = db.SftpUsers.AsNoTracking()
                 .Include(u => u.UserGroups)
                 .ThenInclude(ug => ug.Group)
-                .FirstOrDefault(u => u.Username == identifier);
+                .FirstOrDefault(u => u.Username.ToLower() == identifierLower);
 
             if (user == null)
             {
@@ -289,39 +338,56 @@ public class SecureFileBrowserService : ISecureFileBrowserService
 
         var list = new List<FileItemInfo>();
         var dirInfo = new DirectoryInfo(targetDir);
-
-        foreach (var dir in dirInfo.GetDirectories())
+        var enumOpts = new EnumerationOptions
         {
-            var rel = Path.GetRelativePath(safeBase, dir.FullName).Replace('\\', '/');
-            list.Add(new FileItemInfo
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = 0
+        };
+        const int maxListedItems = 5000;
+
+        foreach (var dir in dirInfo.EnumerateDirectories("*", enumOpts))
+        {
+            if (list.Count >= maxListedItems) break;
+            try
             {
-                Name = dir.Name,
-                RelativePath = rel,
-                IsDirectory = true,
-                SizeBytes = 0,
-                LastModified = dir.LastWriteTimeUtc,
-                Extension = ""
-            });
+                var rel = Path.GetRelativePath(safeBase, dir.FullName).Replace('\\', '/');
+                list.Add(new FileItemInfo
+                {
+                    Name = dir.Name,
+                    RelativePath = rel,
+                    IsDirectory = true,
+                    SizeBytes = 0,
+                    LastModified = dir.LastWriteTimeUtc,
+                    Extension = ""
+                });
+            }
+            catch { }
         }
 
-        foreach (var file in dirInfo.GetFiles())
+        foreach (var file in dirInfo.EnumerateFiles("*", enumOpts))
         {
-            var rel = Path.GetRelativePath(safeBase, file.FullName).Replace('\\', '/');
-            list.Add(new FileItemInfo
+            if (list.Count >= maxListedItems) break;
+            try
             {
-                Name = file.Name,
-                RelativePath = rel,
-                IsDirectory = false,
-                SizeBytes = file.Length,
-                LastModified = file.LastWriteTimeUtc,
-                Extension = file.Extension
-            });
+                var rel = Path.GetRelativePath(safeBase, file.FullName).Replace('\\', '/');
+                list.Add(new FileItemInfo
+                {
+                    Name = file.Name,
+                    RelativePath = rel,
+                    IsDirectory = false,
+                    SizeBytes = file.Length,
+                    LastModified = file.LastWriteTimeUtc,
+                    Extension = file.Extension
+                });
+            }
+            catch { }
         }
 
         return list;
     }
 
-    private static async Task UploadFileInternalAsync(string safeBase, string targetDir, string fileName, Stream sourceStream, long maxSizeBytes)
+    private static async Task UploadFileInternalAsync(string safeBase, string targetDir, string fileName, Stream sourceStream, long maxSizeBytes, bool isDirectChroot = false)
     {
         var (isValidName, nameErr) = SecurityValidator.ValidateFolderItemName(fileName);
         if (!isValidName)
@@ -330,6 +396,12 @@ public class SecureFileBrowserService : ISecureFileBrowserService
         }
 
         var normalizedBase = Path.GetFullPath(safeBase).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedTargetDir = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (isDirectChroot && normalizedTargetDir.Equals(normalizedBase, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Cannot upload files directly to the protected DirectChroot root folder. Please open the 'files' subfolder.");
+        }
+
         var safeFileName = Path.GetFileName(fileName.Trim());
         var targetFile = Path.GetFullPath(Path.Combine(targetDir, safeFileName));
 
@@ -344,21 +416,38 @@ public class SecureFileBrowserService : ISecureFileBrowserService
             throw new SecurityException("Access Denied: Cannot overwrite a directory or reparse point target.");
         }
 
-        using var destination = new FileStream(targetFile, FileMode.Create, FileAccess.Write, FileShare.None);
-        var buffer = new byte[81920];
-        long totalBytesRead = 0;
-        int bytesRead;
-
-        while ((bytesRead = await sourceStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+        var tempFile = Path.Combine(targetDir, $".upload_{Guid.NewGuid():N}.tmp");
+        try
         {
-            totalBytesRead += bytesRead;
-            if (totalBytesRead > maxSizeBytes)
+            using (var destination = new FileStream(tempFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                destination.Close();
-                File.Delete(targetFile);
-                throw new InvalidOperationException($"File exceeds maximum allowed upload size of {maxSizeBytes / (1024 * 1024)} MB.");
+                var buffer = new byte[81920];
+                long totalBytesRead = 0;
+                int bytesRead;
+
+                while ((bytesRead = await sourceStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                {
+                    totalBytesRead += bytesRead;
+                    if (totalBytesRead > maxSizeBytes)
+                    {
+                        throw new InvalidOperationException($"File exceeds maximum allowed upload size of {maxSizeBytes / (1024 * 1024)} MB.");
+                    }
+                    await destination.WriteAsync(buffer, 0, bytesRead);
+                }
+
+                await destination.FlushAsync();
             }
-            await destination.WriteAsync(buffer, 0, bytesRead);
+
+            File.Move(tempFile, targetFile, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempFile)) File.Delete(tempFile);
+            }
+            catch { }
+            throw;
         }
     }
 
@@ -423,7 +512,7 @@ public class SecureFileBrowserService : ISecureFileBrowserService
         }
     }
 
-    private static void CreateDirectoryInternal(string safeBase, string targetParent, string directoryName)
+    private static void CreateDirectoryInternal(string safeBase, string targetParent, string directoryName, bool isDirectChroot = false)
     {
         var (isValidName, nameErr) = SecurityValidator.ValidateFolderItemName(directoryName);
         if (!isValidName)
@@ -432,6 +521,12 @@ public class SecureFileBrowserService : ISecureFileBrowserService
         }
 
         var normalizedBase = Path.GetFullPath(safeBase).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedParent = Path.GetFullPath(targetParent).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (isDirectChroot && normalizedParent.Equals(normalizedBase, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Cannot create folders directly in the protected DirectChroot root folder. Please open the 'files' subfolder.");
+        }
+
         var safeDirName = Path.GetFileName(directoryName.Trim());
         var targetPath = Path.GetFullPath(Path.Combine(targetParent, safeDirName))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -481,8 +576,8 @@ public class SecureFileBrowserService : ISecureFileBrowserService
 
     public async Task UploadFileAsync(string username, string subPath, string fileName, Stream sourceStream, long maxSizeBytes = 500 * 1024 * 1024)
     {
-        var (safeBase, targetDir, _) = GetSafeUserDirectory(username, subPath);
-        await UploadFileInternalAsync(safeBase, targetDir, fileName, sourceStream, maxSizeBytes);
+        var (safeBase, targetDir, isDirectChroot) = GetSafeUserDirectory(username, subPath);
+        await UploadFileInternalAsync(safeBase, targetDir, fileName, sourceStream, maxSizeBytes, isDirectChroot);
     }
 
     public Task DeleteItemAsync(string username, string subPath)
@@ -498,8 +593,8 @@ public class SecureFileBrowserService : ISecureFileBrowserService
     {
         return Task.Run(() =>
         {
-            var (safeBase, targetParent, _) = GetSafeUserDirectory(username, subPath);
-            CreateDirectoryInternal(safeBase, targetParent, directoryName);
+            var (safeBase, targetParent, isDirectChroot) = GetSafeUserDirectory(username, subPath);
+            CreateDirectoryInternal(safeBase, targetParent, directoryName, isDirectChroot);
         });
     }
 
@@ -578,8 +673,8 @@ public class SecureFileBrowserService : ISecureFileBrowserService
 
     public async Task UploadGroupFileAsync(string groupName, string subPath, string fileName, Stream sourceStream, long maxSizeBytes = 500 * 1024 * 1024)
     {
-        var (safeBase, targetDir, _) = GetSafeGroupDirectory(groupName, subPath);
-        await UploadFileInternalAsync(safeBase, targetDir, fileName, sourceStream, maxSizeBytes);
+        var (safeBase, targetDir, isDirectChroot) = GetSafeGroupDirectory(groupName, subPath);
+        await UploadFileInternalAsync(safeBase, targetDir, fileName, sourceStream, maxSizeBytes, isDirectChroot);
     }
 
     public Task DeleteGroupItemAsync(string groupName, string subPath)
@@ -595,8 +690,8 @@ public class SecureFileBrowserService : ISecureFileBrowserService
     {
         return Task.Run(() =>
         {
-            var (safeBase, targetParent, _) = GetSafeGroupDirectory(groupName, subPath);
-            CreateDirectoryInternal(safeBase, targetParent, directoryName);
+            var (safeBase, targetParent, isDirectChroot) = GetSafeGroupDirectory(groupName, subPath);
+            CreateDirectoryInternal(safeBase, targetParent, directoryName, isDirectChroot);
         });
     }
 

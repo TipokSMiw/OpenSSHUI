@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -17,14 +18,15 @@ public class SftpSessionService : ISftpSessionService
     private readonly ILogger<SftpSessionService> _logger;
     private readonly IAuditService _auditService;
     private readonly ISshEventLogService? _eventLogService;
-    private readonly int _sshPort;
+    private readonly ISshdConfigService? _sshdConfigService;
+    private readonly int _configuredPort;
 
     private readonly object _mockLock = new();
     private readonly object _cachePruneLock = new();
     private readonly List<SftpSessionInfo> _mockSessions = new();
     private readonly ConcurrentDictionary<(string Ip, int Port), (string Username, DateTime Timestamp)> _sessionUserCache = new();
     internal ConcurrentDictionary<(string Ip, int Port), (string Username, DateTime Timestamp)> SessionUserCache => _sessionUserCache;
-    private bool _isDemoMode;
+    private volatile bool _isDemoMode;
 
     private void SetSessionCacheEntry((string Ip, int Port) key, (string Username, DateTime Timestamp) value)
     {
@@ -70,14 +72,44 @@ public class SftpSessionService : ISftpSessionService
         ILogger<SftpSessionService> logger,
         IAuditService auditService,
         IConfiguration? configuration = null,
-        ISshEventLogService? eventLogService = null)
+        ISshEventLogService? eventLogService = null,
+        ISshdConfigService? sshdConfigService = null)
     {
         _logger = logger;
         _auditService = auditService;
         _eventLogService = eventLogService;
-        _sshPort = int.TryParse(configuration?["SftpSettings:Port"], out var p) ? p : 22;
+        _sshdConfigService = sshdConfigService;
+        _configuredPort = int.TryParse(configuration?["SftpSettings:Port"], out var p) ? p : 22;
 
         ResetMockSessions();
+    }
+
+    private int ResolveEffectiveSshPort()
+    {
+        try
+        {
+            var cfgPath = _sshdConfigService?.ConfigPath;
+            if (!string.IsNullOrWhiteSpace(cfgPath) && File.Exists(cfgPath))
+            {
+                var parsed = _sshdConfigService!.Parse(File.ReadAllText(cfgPath));
+                foreach (var line in parsed.GlobalLines)
+                {
+                    var trimmed = line.Trim();
+                    if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith('#')) continue;
+                    var parts = trimmed.Split(new[] { ' ', '\t', '=' }, 2, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 2 &&
+                        parts[0].Equals("Port", StringComparison.OrdinalIgnoreCase) &&
+                        int.TryParse(parts[1].Trim(), out var cfgPort) &&
+                        cfgPort >= 1 && cfgPort <= 65535)
+                    {
+                        return cfgPort;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return _configuredPort;
     }
 
     private void ResetMockSessions()
@@ -97,7 +129,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "finance_audit",
                     RemoteIp = "192.168.10.45",
                     RemotePort = 54120,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-42),
                     WorkingSetMemoryBytes = 14_680_064,
                     IsExcessiveConnection = false
@@ -110,7 +142,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "deploy_bot",
                     RemoteIp = "10.20.100.8",
                     RemotePort = 60124,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-128),
                     WorkingSetMemoryBytes = 18_420_120,
                     IsExcessiveConnection = false
@@ -123,7 +155,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "corp_transfer",
                     RemoteIp = "172.16.50.12",
                     RemotePort = 49210,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-5),
                     WorkingSetMemoryBytes = 12_890_400,
                     IsExcessiveConnection = false
@@ -136,7 +168,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "corp_transfer",
                     RemoteIp = "172.16.50.12",
                     RemotePort = 49212,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-4),
                     WorkingSetMemoryBytes = 13_110_200,
                     IsExcessiveConnection = false
@@ -149,7 +181,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "corp_transfer",
                     RemoteIp = "172.16.50.12",
                     RemotePort = 49214,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-3),
                     WorkingSetMemoryBytes = 12_950_100,
                     IsExcessiveConnection = false
@@ -162,7 +194,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "corp_transfer",
                     RemoteIp = "172.16.50.12",
                     RemotePort = 49216,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-2),
                     WorkingSetMemoryBytes = 13_400_000,
                     IsExcessiveConnection = false
@@ -175,7 +207,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "corp_transfer",
                     RemoteIp = "172.16.50.12",
                     RemotePort = 49218,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddMinutes(-1),
                     WorkingSetMemoryBytes = 13_200_000,
                     IsExcessiveConnection = false
@@ -188,7 +220,7 @@ public class SftpSessionService : ISftpSessionService
                     Username = "corp_transfer",
                     RemoteIp = "172.16.50.12",
                     RemotePort = 49220,
-                    LocalPort = _sshPort,
+                    LocalPort = _configuredPort,
                     ConnectedAt = now.AddSeconds(-30),
                     WorkingSetMemoryBytes = 12_900_000,
                     IsExcessiveConnection = true // Flagged because corp_transfer has 6 connections
@@ -308,7 +340,7 @@ public class SftpSessionService : ISftpSessionService
         {
             try
             {
-                var childProc = Process.GetProcessById(session.ChildProcessId.Value);
+                using var childProc = Process.GetProcessById(session.ChildProcessId.Value);
                 var childProcName = childProc.ProcessName.ToLowerInvariant();
                 if (childProcName != "sshd" && childProcName != "sftp-server")
                 {
@@ -419,15 +451,7 @@ public class SftpSessionService : ISftpSessionService
 
         try
         {
-            Process proc;
-            try
-            {
-                proc = Process.GetProcessById(processId);
-            }
-            catch (ArgumentException)
-            {
-                return (false, $"ไม่พบโพรเซส PID {processId} (อาจตัดการเชื่อมต่อออกไปแล้ว)");
-            }
+            using var proc = Process.GetProcessById(processId);
 
             // Safety Guard: Only kill OpenSSH sshd or sftp-server processes
             var procName = proc.ProcessName.ToLowerInvariant();
@@ -440,24 +464,14 @@ public class SftpSessionService : ISftpSessionService
             }
 
             // MASTER SERVICE IMMUNITY GUARD:
-            // Check if processId is the Master OpenSSH service PID
+            // Never kill the Master OpenSSH service PID or blindly drop all active user connections
             var masterPid = GetSshdServicePid();
             if (masterPid > 0 && processId == masterPid)
             {
-                // PROTECT MASTER SERVICE! Reset all active established TCP connections on sshPort
-                var tcpEntries = GetTcpConnectionsWin32()
-                    .Where(t => t.LocalPort == _sshPort && t.State == 5)
-                    .ToList();
-
-                foreach (var conn in tcpEntries)
-                {
-                    CloseTcpConnectionWin32(conn.RawLocalAddr, conn.RawLocalPort, conn.RawRemoteAddr, conn.RawRemotePort);
-                }
-
-                var guardMsg = $"ตัดการเชื่อมต่อ SFTP ผ่าน TCP Reset สำเร็จ (Master OpenSSH Service PID {processId} ได้รับการคุ้มกัน ไม่ถูกสั่งปิด)";
-                _logger.LogInformation("{Message} โดย {Operator}", guardMsg, op);
-                await _auditService.LogAsync("SFTP_SESSION_TERMINATED", guardMsg, true, op);
-                return (true, guardMsg);
+                var guardMsg = $"Safety Guard: ปฏิเสธการสั่งยุติ Master OpenSSH Service PID {processId} โดยตรง (ได้รับการคุ้มกัน) กรุณาระบุเซสชันเป้าหมายรายตัว";
+                _logger.LogWarning("{Message} โดย {Operator}", guardMsg, op);
+                await _auditService.LogAsync("SFTP_SESSION_TERMINATE_BLOCKED", guardMsg, false, op);
+                return (false, guardMsg);
             }
 
             var username = ResolveProcessUsername(proc);
@@ -466,11 +480,15 @@ public class SftpSessionService : ISftpSessionService
             // Terminate child process tree
             proc.Kill(entireProcessTree: true);
 
-            var auditMsg = $"ตัดการเชื่อมต่อ SFTP เซสชันของผู้ใช้ '{canonicalUser}' (PID: {processId}, Process: {procName}) สำเร็จ";
-            _logger.LogInformation("{Message} โดย {Operator}", auditMsg, op);
+            var auditMsg = $"Terminated SFTP session for '{canonicalUser}' (PID: {processId}, Process: {procName})";
+            _logger.LogInformation("{Message} by {Operator}", auditMsg, op);
             await _auditService.LogAsync("SFTP_SESSION_TERMINATED", auditMsg, true, op);
 
             return (true, auditMsg);
+        }
+        catch (ArgumentException)
+        {
+            return (false, $"ไม่พบโพรเซส PID {processId} (อาจตัดการเชื่อมต่อออกไปแล้ว)");
         }
         catch (Exception ex)
         {
@@ -535,21 +553,22 @@ public class SftpSessionService : ISftpSessionService
     {
         var result = new List<SftpSessionInfo>();
         var tcpEntries = GetTcpConnectionsWin32();
+        var effectivePort = ResolveEffectiveSshPort();
 
         // Detect master sshd service PID via SCM or listener socket
         var masterSshdPid = GetSshdServicePid();
         if (masterSshdPid <= 0)
         {
-            var listener = tcpEntries.FirstOrDefault(t => t.LocalPort == _sshPort && t.State == 2);
+            var listener = tcpEntries.FirstOrDefault(t => t.LocalPort == effectivePort && t.State == 2);
             if (listener != null)
             {
                 masterSshdPid = listener.OwningPid;
             }
         }
 
-        // Find connections where LocalPort == _sshPort and State == ESTABLISHED (5)
+        // Find connections where LocalPort == effectivePort and State == ESTABLISHED (5)
         var sshConnections = tcpEntries
-            .Where(t => t.LocalPort == _sshPort && t.State == 5)
+            .Where(t => t.LocalPort == effectivePort && t.State == 5)
             .ToList();
 
         // Auto-prune cache for connections that are no longer active
@@ -576,7 +595,30 @@ public class SftpSessionService : ISftpSessionService
         }
 
         var childProcesses = masterSshdPid > 0 ? FindChildProcesses(masterSshdPid) : new List<(int Pid, string Name)>();
+        var nonSystemChildUsers = new List<(int Pid, string Username)>();
+        foreach (var (cPid, _) in childProcesses)
+        {
+            var cRawUser = GetProcessUsername(cPid);
+            var cUser = SecurityValidator.ExtractCanonicalUsername(cRawUser);
+            if (!string.IsNullOrWhiteSpace(cUser) &&
+                !cUser.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) &&
+                !cUser.Equals("LOCAL SERVICE", StringComparison.OrdinalIgnoreCase) &&
+                !cUser.Equals("NETWORK SERVICE", StringComparison.OrdinalIgnoreCase) &&
+                !cUser.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                nonSystemChildUsers.Add((cPid, cUser));
+            }
+        }
+
+        int uncachedMasterCount = sshConnections.Count(c =>
+        {
+            var k = (c.RemoteAddress, c.RemotePort);
+            return masterSshdPid > 0 && c.OwningPid == masterSshdPid &&
+                   !_sessionUserCache.ContainsKey(k) && !authMap.ContainsKey(k);
+        });
+
         List<(int Pid, string Username, DateTime StartTime)>? runningSessionUsers = null;
+        var usedChildPids = new HashSet<int>();
 
         foreach (var conn in sshConnections)
         {
@@ -611,24 +653,11 @@ public class SftpSessionService : ISftpSessionService
             }
             else
             {
-                // 2. Fallback: inspect direct child processes of master sshd
+                // 2. Fallback: inspect direct child processes ONLY when unambiguous 1:1 mapping exists
                 string? detectedChildUser = null;
-                if (isMaster && childProcesses.Count > 0)
+                if (isMaster && uncachedMasterCount == 1 && nonSystemChildUsers.Count == 1)
                 {
-                    foreach (var (cPid, _) in childProcesses)
-                    {
-                        var cRawUser = GetProcessUsername(cPid);
-                        var cUser = SecurityValidator.ExtractCanonicalUsername(cRawUser);
-                        if (!string.IsNullOrWhiteSpace(cUser) &&
-                            !cUser.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) &&
-                            !cUser.Equals("LOCAL SERVICE", StringComparison.OrdinalIgnoreCase) &&
-                            !cUser.Equals("NETWORK SERVICE", StringComparison.OrdinalIgnoreCase) &&
-                            !cUser.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
-                        {
-                            detectedChildUser = cUser;
-                            break;
-                        }
-                    }
+                    detectedChildUser = nonSystemChildUsers[0].Username;
                 }
 
                 // 3. Fallback: Global process scan of sshd / sftp-server running under non-SYSTEM identities (only unambiguous 1:1 case)
@@ -672,26 +701,29 @@ public class SftpSessionService : ISftpSessionService
             {
                 if (!isAuthenticating && !string.IsNullOrWhiteSpace(cleanUser))
                 {
-                    foreach (var (cPid, _) in childProcesses)
+                    foreach (var (cPid, cOwner) in nonSystemChildUsers)
                     {
-                        var cOwner = SecurityValidator.ExtractCanonicalUsername(GetProcessUsername(cPid));
-                        if (string.Equals(cOwner, cleanUser, StringComparison.OrdinalIgnoreCase))
+                        if (!usedChildPids.Contains(cPid) &&
+                            string.Equals(cOwner, cleanUser, StringComparison.OrdinalIgnoreCase))
                         {
                             matchedChildPid = cPid;
+                            usedChildPids.Add(cPid);
                             break;
                         }
                     }
                 }
 
-                if (!matchedChildPid.HasValue && childProcesses.Count == 1 && sshConnections.Count == 1)
+                if (!matchedChildPid.HasValue && childProcesses.Count == 1 && sshConnections.Count == 1 &&
+                    !usedChildPids.Contains(childProcesses[0].Pid))
                 {
                     matchedChildPid = childProcesses[0].Pid;
+                    usedChildPids.Add(childProcesses[0].Pid);
                 }
             }
 
             result.Add(new SftpSessionInfo
             {
-                SessionId = $"sess-{conn.OwningPid}-{conn.RemotePort}",
+                SessionId = $"sess-{conn.OwningPid}-{conn.RemoteAddress}-{conn.RemotePort}",
                 ProcessId = conn.OwningPid,
                 ProcessName = procName,
                 Username = cleanUser,
@@ -738,7 +770,12 @@ public class SftpSessionService : ISftpSessionService
                     {
                         if (!string.IsNullOrWhiteSpace(entry.ClientIp) && entry.Port.HasValue && !string.IsNullOrWhiteSpace(entry.Username))
                         {
-                            var key = (entry.ClientIp, entry.Port.Value);
+                            var normalizedIp = entry.ClientIp;
+                            if (IPAddress.TryParse(normalizedIp, out var parsedIp) && parsedIp.IsIPv4MappedToIPv6)
+                            {
+                                normalizedIp = parsedIp.MapToIPv4().ToString();
+                            }
+                            var key = (normalizedIp, entry.Port.Value);
                             if (!map.ContainsKey(key))
                             {
                                 map[key] = (entry.Username, entry.Timestamp);
@@ -765,28 +802,39 @@ public class SftpSessionService : ISftpSessionService
         try
         {
             var candidates = Process.GetProcessesByName("sshd")
-                .Concat(Process.GetProcessesByName("sftp-server"));
+                .Concat(Process.GetProcessesByName("sftp-server"))
+                .ToList();
 
-            foreach (var p in candidates)
+            try
             {
-                if (masterPid > 0 && p.Id == masterPid) continue;
-
-                try
+                foreach (var p in candidates)
                 {
-                    var rawUser = ResolveProcessUsername(p);
-                    var clean = SecurityValidator.ExtractCanonicalUsername(rawUser);
-                    if (!string.IsNullOrWhiteSpace(clean) &&
-                        !clean.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) &&
-                        !clean.Equals("LOCAL SERVICE", StringComparison.OrdinalIgnoreCase) &&
-                        !clean.Equals("NETWORK SERVICE", StringComparison.OrdinalIgnoreCase) &&
-                        !clean.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+                    if (masterPid > 0 && p.Id == masterPid) continue;
+
+                    try
                     {
-                        DateTime st;
-                        try { st = p.StartTime; } catch { st = DateTime.Now; }
-                        users.Add((p.Id, clean, st));
+                        var rawUser = ResolveProcessUsername(p);
+                        var clean = SecurityValidator.ExtractCanonicalUsername(rawUser);
+                        if (!string.IsNullOrWhiteSpace(clean) &&
+                            !clean.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) &&
+                            !clean.Equals("LOCAL SERVICE", StringComparison.OrdinalIgnoreCase) &&
+                            !clean.Equals("NETWORK SERVICE", StringComparison.OrdinalIgnoreCase) &&
+                            !clean.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+                        {
+                            DateTime st;
+                            try { st = p.StartTime; } catch { st = DateTime.Now; }
+                            users.Add((p.Id, clean, st));
+                        }
                     }
+                    catch { }
                 }
-                catch { }
+            }
+            finally
+            {
+                foreach (var p in candidates)
+                {
+                    try { p.Dispose(); } catch { }
+                }
             }
         }
         catch { }
@@ -797,7 +845,7 @@ public class SftpSessionService : ISftpSessionService
     {
         try
         {
-            var proc = Process.GetProcessById(pid);
+            using var proc = Process.GetProcessById(pid);
             processName = proc.ProcessName;
             try { startTime = proc.StartTime; } catch { startTime = DateTime.Now; }
             try { workingSet = proc.WorkingSet64; } catch { workingSet = 0; }
@@ -817,7 +865,7 @@ public class SftpSessionService : ISftpSessionService
     {
         try
         {
-            var proc = Process.GetProcessById(pid);
+            using var proc = Process.GetProcessById(pid);
             return ResolveProcessUsername(proc);
         }
         catch
@@ -957,6 +1005,7 @@ public class SftpSessionService : ISftpSessionService
         }
         finally
         {
+            GC.KeepAlive(proc);
             if (tokenHandle != IntPtr.Zero)
             {
                 CloseHandle(tokenHandle);
@@ -966,7 +1015,9 @@ public class SftpSessionService : ISftpSessionService
 
     #region Win32 P/Invoke & TCP Helper
 
-    private const int AF_INET = 2; // IPv4
+    private const int AF_INET = 2;   // IPv4
+    private const int AF_INET6 = 23; // IPv6
+    private const uint ERROR_INSUFFICIENT_BUFFER = 122;
     private const int TOKEN_QUERY = 0x0008;
     private const uint MIB_TCP_STATE_DELETE_TCB = 12;
     private const uint SC_MANAGER_CONNECT = 0x0001;
@@ -1076,6 +1127,21 @@ public class SftpSessionService : ISftpSessionService
         public int owningPid;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MIB_TCP6ROW_OWNER_PID
+    {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
+        public byte[] localAddr;
+        public uint localScopeId;
+        public uint localPort;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
+        public byte[] remoteAddr;
+        public uint remoteScopeId;
+        public uint remotePort;
+        public uint state;
+        public int owningPid;
+    }
+
     protected internal class TcpConnectionEntry
     {
         public int OwningPid { get; set; }
@@ -1087,60 +1153,108 @@ public class SftpSessionService : ISftpSessionService
         public uint RawLocalPort { get; set; }
         public uint RawRemoteAddr { get; set; }
         public uint RawRemotePort { get; set; }
+        public bool IsIPv6 { get; set; }
     }
 
     protected internal virtual List<TcpConnectionEntry> GetTcpConnectionsWin32()
     {
         var entries = new List<TcpConnectionEntry>();
-        int size = 0;
-
-        // Query buffer size needed
-        _ = GetExtendedTcpTable(IntPtr.Zero, ref size, true, AF_INET, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
-
-        if (size <= 0) return entries;
-
-        IntPtr buffer = Marshal.AllocHGlobal(size);
-        try
-        {
-            uint ret = GetExtendedTcpTable(buffer, ref size, true, AF_INET, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
-            if (ret != 0)
-            {
-                return entries;
-            }
-
-            int numEntries = Marshal.ReadInt32(buffer);
-            IntPtr rowPtr = IntPtr.Add(buffer, 4);
-            int rowSize = Marshal.SizeOf<MIB_TCPROW_OWNER_PID>();
-
-            for (int i = 0; i < numEntries; i++)
-            {
-                var row = Marshal.PtrToStructure<MIB_TCPROW_OWNER_PID>(rowPtr);
-                rowPtr = IntPtr.Add(rowPtr, rowSize);
-
-                ushort lPort = (ushort)IPAddress.NetworkToHostOrder((short)row.localPort);
-                ushort rPort = (ushort)IPAddress.NetworkToHostOrder((short)row.remotePort);
-                var rIp = new IPAddress(row.remoteAddr).ToString();
-
-                entries.Add(new TcpConnectionEntry
-                {
-                    OwningPid = row.owningPid,
-                    LocalPort = lPort,
-                    RemoteAddress = rIp,
-                    RemotePort = rPort,
-                    State = row.state,
-                    RawLocalAddr = row.localAddr,
-                    RawLocalPort = row.localPort,
-                    RawRemoteAddr = row.remoteAddr,
-                    RawRemotePort = row.remotePort
-                });
-            }
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
-
+        QueryTcpTableForAddressFamily(AF_INET, isIpv6: false, entries);
+        QueryTcpTableForAddressFamily(AF_INET6, isIpv6: true, entries);
         return entries;
+    }
+
+    private static void QueryTcpTableForAddressFamily(int addressFamily, bool isIpv6, List<TcpConnectionEntry> entries)
+    {
+        int size = 0;
+        _ = GetExtendedTcpTable(IntPtr.Zero, ref size, true, addressFamily, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
+        if (size < 4) return;
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            int allocSize = size + 4096;
+            int bufferSizeParam = allocSize;
+            IntPtr buffer = Marshal.AllocHGlobal(allocSize);
+            try
+            {
+                uint ret = GetExtendedTcpTable(buffer, ref bufferSizeParam, true, addressFamily, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
+                if (ret == ERROR_INSUFFICIENT_BUFFER)
+                {
+                    size = Math.Max(size, bufferSizeParam);
+                    continue;
+                }
+
+                if (ret != 0 || bufferSizeParam < 4)
+                {
+                    return;
+                }
+
+                int numEntries = Marshal.ReadInt32(buffer);
+                if (numEntries <= 0) return;
+
+                int rowSize = isIpv6 ? Marshal.SizeOf<MIB_TCP6ROW_OWNER_PID>() : Marshal.SizeOf<MIB_TCPROW_OWNER_PID>();
+                long maxSafeEntries = Math.Max(0, (allocSize - 4L) / rowSize);
+                int safeCount = (int)Math.Min(numEntries, maxSafeEntries);
+                IntPtr rowPtr = IntPtr.Add(buffer, 4);
+
+                for (int i = 0; i < safeCount; i++)
+                {
+                    if (!isIpv6)
+                    {
+                        var row = Marshal.PtrToStructure<MIB_TCPROW_OWNER_PID>(rowPtr);
+                        rowPtr = IntPtr.Add(rowPtr, rowSize);
+
+                        ushort lPort = BinaryPrimitives.ReverseEndianness((ushort)(row.localPort & 0xFFFF));
+                        ushort rPort = BinaryPrimitives.ReverseEndianness((ushort)(row.remotePort & 0xFFFF));
+                        var rIp = new IPAddress(row.remoteAddr).ToString();
+
+                        entries.Add(new TcpConnectionEntry
+                        {
+                            OwningPid = row.owningPid,
+                            LocalPort = lPort,
+                            RemoteAddress = rIp,
+                            RemotePort = rPort,
+                            State = row.state,
+                            RawLocalAddr = row.localAddr,
+                            RawLocalPort = row.localPort,
+                            RawRemoteAddr = row.remoteAddr,
+                            RawRemotePort = row.remotePort,
+                            IsIPv6 = false
+                        });
+                    }
+                    else
+                    {
+                        var row = Marshal.PtrToStructure<MIB_TCP6ROW_OWNER_PID>(rowPtr);
+                        rowPtr = IntPtr.Add(rowPtr, rowSize);
+
+                        ushort lPort = BinaryPrimitives.ReverseEndianness((ushort)(row.localPort & 0xFFFF));
+                        ushort rPort = BinaryPrimitives.ReverseEndianness((ushort)(row.remotePort & 0xFFFF));
+                        var ipObj = new IPAddress(row.remoteAddr);
+                        var rIp = ipObj.IsIPv4MappedToIPv6 ? ipObj.MapToIPv4().ToString() : ipObj.ToString();
+
+                        entries.Add(new TcpConnectionEntry
+                        {
+                            OwningPid = row.owningPid,
+                            LocalPort = lPort,
+                            RemoteAddress = rIp,
+                            RemotePort = rPort,
+                            State = row.state,
+                            RawLocalAddr = 0,
+                            RawLocalPort = 0,
+                            RawRemoteAddr = 0,
+                            RawRemotePort = 0,
+                            IsIPv6 = true
+                        });
+                    }
+                }
+
+                return;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
     }
 
     #endregion

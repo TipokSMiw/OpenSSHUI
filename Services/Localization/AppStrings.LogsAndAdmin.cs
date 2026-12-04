@@ -177,7 +177,7 @@ public static partial class AppStrings
         Add(th, en, "Settings.BindPwdKeepPlaceholder", "เว้นว่างไว้หากใช้รหัสผ่านเดิมที่บันทึกอยู่", "Leave blank to keep existing password");
         Add(th, en, "Settings.BindPwdNewPlaceholder", "ระบุรหัสผ่านของ Bind Account", "Enter Bind Account password");
         Add(th, en, "Settings.Optional", "ไม่บังคับ", "Optional");
-        Add(th, en, "Settings.AdminGroupPlaceholder", "เช่น Domain Admins หรือ SFTP-Admins (เว้นว่างไว้เพื่ออนุญาตทุกคนใน AD)", "e.g. Domain Admins or SFTP-Admins (leave blank to allow all AD users)");
+        Add(th, en, "Settings.AdminGroupPlaceholder", "เช่น Domain Admins หรือ SFTP-Admins (จำเป็นต้องระบุหากใช้ Fallback AD)", "e.g. Domain Admins or SFTP-Admins (required for AD fallback login)");
         Add(th, en, "Settings.AdminGroupHelp", "เฉพาะสมาชิกใน Group นี้เท่านั้นที่จะมีสิทธิ์เข้าสู่ระบบ Web UI เพื่อจัดการ SFTP", "Only members of this group can sign in to the Web UI.");
         Add(th, en, "Settings.TestPassedReady", "ตรวจสอบการเชื่อมต่อผ่านแล้ว พร้อมบันทึกการตั้งค่า", "Connection test passed. Ready to save.");
         Add(th, en, "Settings.TestRecommended", "แนะนำ: กด ขั้นที่ 1: ทดสอบเชื่อมต่อ ก่อนบันทึก", "Recommended: Run Step 1: Test Connection before saving.");
