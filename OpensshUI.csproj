@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpensshUI.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 
 </Project>

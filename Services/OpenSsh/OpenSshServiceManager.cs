@@ -32,6 +32,31 @@ public class ServiceStatusInfo
     public string ServiceName { get; set; } = "sshd";
 }
 
+internal interface IServiceControllerAdapter : IDisposable
+{
+    ServiceControllerStatus Status { get; }
+    void Start();
+    void Stop();
+    void WaitForStatus(ServiceControllerStatus desiredStatus, TimeSpan timeout);
+}
+
+internal sealed class WindowsServiceControllerAdapter : IServiceControllerAdapter
+{
+    private readonly ServiceController _controller;
+
+    public WindowsServiceControllerAdapter(string serviceName)
+    {
+        _controller = new ServiceController(serviceName);
+    }
+
+    public ServiceControllerStatus Status => _controller.Status;
+    public void Start() => _controller.Start();
+    public void Stop() => _controller.Stop();
+    public void WaitForStatus(ServiceControllerStatus desiredStatus, TimeSpan timeout) =>
+        _controller.WaitForStatus(desiredStatus, timeout);
+    public void Dispose() => _controller.Dispose();
+}
+
 [SupportedOSPlatform("windows")]
 public class OpenSshServiceManager : IOpenSshServiceManager
 {
@@ -52,6 +77,7 @@ public class OpenSshServiceManager : IOpenSshServiceManager
     private readonly string _defaultSftpRoot;
     private readonly ILogger<OpenSshServiceManager> _logger;
     private readonly ISshdConfigService _configService;
+    private readonly Func<string, IServiceControllerAdapter> _serviceFactory;
     private readonly SemaphoreSlim _serviceLock = new(1, 1);
 
     public const string BlockHeader = SshdConfigService.BlockHeader;
@@ -61,6 +87,15 @@ public class OpenSshServiceManager : IOpenSshServiceManager
         ILogger<OpenSshServiceManager> logger,
         IConfiguration? configuration = null,
         ISshdConfigService? configService = null)
+        : this(logger, configuration, configService, serviceName => new WindowsServiceControllerAdapter(serviceName))
+    {
+    }
+
+    internal OpenSshServiceManager(
+        ILogger<OpenSshServiceManager> logger,
+        IConfiguration? configuration,
+        ISshdConfigService? configService,
+        Func<string, IServiceControllerAdapter> serviceFactory)
     {
         _logger = logger;
         _configuration = configuration;
@@ -70,6 +105,7 @@ public class OpenSshServiceManager : IOpenSshServiceManager
         _configService = configService ?? new SshdConfigService(
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SshdConfigService>.Instance,
             configuration);
+        _serviceFactory = serviceFactory ?? (serviceName => new WindowsServiceControllerAdapter(serviceName));
     }
 
     public string ConfigPath => _configuration?["SftpSettings:SshdConfigPath"] ?? _defaultConfigPath;
@@ -106,7 +142,7 @@ public class OpenSshServiceManager : IOpenSshServiceManager
 
         try
         {
-            using var sc = new ServiceController(serviceName);
+            using var sc = _serviceFactory(serviceName);
             info.IsInstalled = true;
             info.Status = sc.Status.ToString();
             info.CanStart = sc.Status == ServiceControllerStatus.Stopped;
@@ -304,7 +340,7 @@ public class OpenSshServiceManager : IOpenSshServiceManager
 
                 try
                 {
-                    using var sc = new ServiceController(serviceName);
+                    using var sc = _serviceFactory(serviceName);
 
                     // Stop if running or start pending
                     if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
@@ -371,7 +407,7 @@ public class OpenSshServiceManager : IOpenSshServiceManager
 
                 try
                 {
-                    using var sc = new ServiceController(serviceName);
+                    using var sc = _serviceFactory(serviceName);
                     if (sc.Status == ServiceControllerStatus.Running)
                         return (true, $"Service '{serviceName}' is already running.");
 
@@ -422,7 +458,7 @@ public class OpenSshServiceManager : IOpenSshServiceManager
             {
                 try
                 {
-                    using var sc = new ServiceController(serviceName);
+                    using var sc = _serviceFactory(serviceName);
                     if (sc.Status == ServiceControllerStatus.Stopped)
                         return (true, $"Service '{serviceName}' is already stopped.");
 

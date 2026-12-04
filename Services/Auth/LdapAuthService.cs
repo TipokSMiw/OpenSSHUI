@@ -9,6 +9,59 @@ using OpensshUI.Services.Security;
 
 namespace OpensshUI.Services.Auth;
 
+internal sealed record LdapSearchEntry(
+    string DistinguishedName,
+    IReadOnlyDictionary<string, List<string>> Attributes);
+
+internal interface ILdapConnectionAdapter : IDisposable
+{
+    void Bind();
+    void Bind(NetworkCredential credential);
+    List<LdapSearchEntry> Search(string baseDn, string filter, SearchScope scope, int sizeLimit, params string[] attributes);
+}
+
+internal sealed class SystemLdapConnectionAdapter : ILdapConnectionAdapter
+{
+    private readonly LdapConnection _connection;
+
+    public SystemLdapConnectionAdapter(LdapConnection connection)
+    {
+        _connection = connection;
+    }
+
+    public void Bind() => _connection.Bind();
+    public void Bind(NetworkCredential credential) => _connection.Bind(credential);
+
+    public List<LdapSearchEntry> Search(string baseDn, string filter, SearchScope scope, int sizeLimit, params string[] attributes)
+    {
+        var req = new SearchRequest(baseDn, filter, scope, attributes) { SizeLimit = sizeLimit };
+        var resp = (SearchResponse)_connection.SendRequest(req);
+        var entries = new List<LdapSearchEntry>();
+        foreach (SearchResultEntry entry in resp.Entries)
+        {
+            var attrs = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (string attrName in attributes)
+            {
+                var list = new List<string>();
+                var attr = entry.Attributes[attrName];
+                if (attr != null)
+                {
+                    for (int i = 0; i < attr.Count; i++)
+                    {
+                        var val = attr[i]?.ToString();
+                        if (val != null) list.Add(val);
+                    }
+                }
+                attrs[attrName] = list;
+            }
+            entries.Add(new LdapSearchEntry(entry.DistinguishedName ?? string.Empty, attrs));
+        }
+        return entries;
+    }
+
+    public void Dispose() => _connection.Dispose();
+}
+
 public class LdapAuthService : ILdapAuthService
 {
     private const int MaxFailedAttempts = 5;
@@ -21,6 +74,8 @@ public class LdapAuthService : ILdapAuthService
     private readonly IProtectionService _protectionService;
     private readonly ILogger<LdapAuthService> _logger;
     private readonly ILocalizationService? _localizer;
+    private readonly Func<LdapConfig, ILdapConnectionAdapter>? _connectionFactory;
+    private readonly Func<string, int, bool>? _tcpReachabilityProbe;
 
     private string Lang => _localizer?.CurrentLanguage ?? AppStrings.DefaultLanguage;
 
@@ -29,11 +84,24 @@ public class LdapAuthService : ILdapAuthService
         IProtectionService protectionService,
         ILogger<LdapAuthService> logger,
         ILocalizationService? localizer = null)
+        : this(dbFactory, protectionService, logger, localizer, null, null)
+    {
+    }
+
+    internal LdapAuthService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        IProtectionService protectionService,
+        ILogger<LdapAuthService> logger,
+        ILocalizationService? localizer,
+        Func<LdapConfig, ILdapConnectionAdapter>? connectionFactory,
+        Func<string, int, bool>? tcpReachabilityProbe = null)
     {
         _dbFactory = dbFactory;
         _protectionService = protectionService;
         _logger = logger;
         _localizer = localizer;
+        _connectionFactory = connectionFactory;
+        _tcpReachabilityProbe = tcpReachabilityProbe;
     }
 
     private static string NormalizeRateLimitKey(string username)
@@ -492,6 +560,16 @@ public class LdapAuthService : ILdapAuthService
         });
     }
 
+    private ILdapConnectionAdapter CreateLdapConnectionAdapter(LdapConfig config)
+    {
+        if (_connectionFactory != null)
+        {
+            return _connectionFactory(config);
+        }
+
+        return new SystemLdapConnectionAdapter(CreateLdapConnection(config));
+    }
+
     private AuthResult PerformLdapAuth(LdapConfig config, string cleanUsername, string password, bool checkAdminGroup)
     {
         try
@@ -501,7 +579,7 @@ public class LdapAuthService : ILdapAuthService
             var userDn = cleanUsername.Contains('@') || cleanUsername.Contains('\\')
                 ? cleanUsername
                 : $"{effectiveSam}@{config.Domain}";
-            using var connection = CreateLdapConnection(config);
+            using var connection = CreateLdapConnectionAdapter(config);
 
             var credential = new NetworkCredential(userDn, password);
             connection.Bind(credential); // Throws if invalid password
@@ -610,10 +688,19 @@ public class LdapAuthService : ILdapAuthService
             // Step 1: TCP Socket Ping (Network Reachability)
             try
             {
-                using var tcp = new System.Net.Sockets.TcpClient();
-                var connectTask = tcp.ConnectAsync(targetServer, config.Port);
-                bool connected = connectTask.Wait(TimeSpan.FromSeconds(3));
-                if (connected && tcp.Connected)
+                bool connected;
+                if (_tcpReachabilityProbe != null)
+                {
+                    connected = _tcpReachabilityProbe(targetServer, config.Port);
+                }
+                else
+                {
+                    using var tcp = new System.Net.Sockets.TcpClient();
+                    var connectTask = tcp.ConnectAsync(targetServer, config.Port);
+                    connected = connectTask.Wait(TimeSpan.FromSeconds(3)) && tcp.Connected;
+                }
+
+                if (connected)
                 {
                     result.HostReachable = true;
                     result.Details.Add($"เชื่อมต่อเครือข่ายไปยัง '{config.Server}:{config.Port}' สำเร็จ (TCP Open)");
@@ -649,10 +736,10 @@ public class LdapAuthService : ILdapAuthService
                 }
             }
 
-            LdapConnection? connection = null;
+            ILdapConnectionAdapter? connection = null;
             try
             {
-                connection = CreateLdapConnection(config);
+                connection = CreateLdapConnectionAdapter(config);
 
                 if (!string.IsNullOrEmpty(bindUser) && !string.IsNullOrEmpty(bindPass))
                 {
@@ -694,16 +781,13 @@ public class LdapAuthService : ILdapAuthService
                 {
                     try
                     {
-                        var baseReq = new SearchRequest(
+                        var baseEntries = connection.Search(
                             config.BaseDn.Trim(),
                             "(objectClass=*)",
                             SearchScope.Base,
-                            "namingContexts", "subschemaSubentry")
-                        {
-                            SizeLimit = 1
-                        };
-                        var baseResp = (SearchResponse)connection.SendRequest(baseReq);
-                        result.BaseDnVerified = baseResp.Entries.Count > 0;
+                            1,
+                            "namingContexts", "subschemaSubentry");
+                        result.BaseDnVerified = baseEntries.Count > 0;
                         if (result.BaseDnVerified.Value)
                         {
                             result.Details.Add($"ตรวจพบ Base DN: '{config.BaseDn}' ถูกต้องในไดเรกทอรี");
@@ -722,19 +806,16 @@ public class LdapAuthService : ILdapAuthService
                     try
                     {
                         var targetGroup = SecurityValidator.EscapeLdapFilter(config.AdminGroup.Trim());
-                        var grpReq = new SearchRequest(
+                        var grpEntries = connection.Search(
                             config.BaseDn.Trim(),
                             $"(&(objectCategory=group)(|(cn={targetGroup})(sAMAccountName={targetGroup})))",
                             SearchScope.Subtree,
-                            "cn", "distinguishedName")
-                        {
-                            SizeLimit = 5
-                        };
-                        var grpResp = (SearchResponse)connection.SendRequest(grpReq);
-                        result.AdminGroupVerified = grpResp.Entries.Count > 0;
+                            5,
+                            "cn", "distinguishedName");
+                        result.AdminGroupVerified = grpEntries.Count > 0;
                         if (result.AdminGroupVerified.Value)
                         {
-                            var grpDn = grpResp.Entries[0].DistinguishedName;
+                            var grpDn = grpEntries[0].DistinguishedName;
                             result.Details.Add($"พบกลุ่ม Admin Group '{config.AdminGroup}' ใน AD: {grpDn}");
                         }
                         else
@@ -794,7 +875,7 @@ public class LdapAuthService : ILdapAuthService
             var results = new List<AdUserInfo>();
             try
             {
-                using var connection = CreateLdapConnection(config);
+                using var connection = CreateLdapConnectionAdapter(config);
 
                 var bindPass = _protectionService.Unprotect(config.EncryptedBindPassword);
                 if (!string.IsNullOrEmpty(config.EncryptedBindDn) && !string.IsNullOrEmpty(bindPass))
@@ -811,21 +892,17 @@ public class LdapAuthService : ILdapAuthService
                     ? "(&(objectCategory=person)(objectClass=user))"
                     : $"(&(objectCategory=person)(objectClass=user)(|(sAMAccountName=*{safeQuery}*)(displayName=*{safeQuery}*)))";
 
-                var searchRequest = new SearchRequest(
+                var entries = connection.Search(
                     config.BaseDn,
                     filter,
                     SearchScope.Subtree,
-                    "sAMAccountName", "displayName", "mail")
+                    50,
+                    "sAMAccountName", "displayName", "mail");
+                foreach (var entry in entries)
                 {
-                    SizeLimit = 50
-                };
-
-                var response = (SearchResponse)connection.SendRequest(searchRequest);
-                foreach (SearchResultEntry entry in response.Entries)
-                {
-                    var sam = entry.Attributes["sAMAccountName"]?[0]?.ToString() ?? "";
-                    var display = entry.Attributes["displayName"]?[0]?.ToString() ?? sam;
-                    var mail = entry.Attributes["mail"]?[0]?.ToString() ?? "";
+                    var sam = entry.Attributes.TryGetValue("sAMAccountName", out var samVals) && samVals.Count > 0 ? samVals[0] : "";
+                    var display = entry.Attributes.TryGetValue("displayName", out var dispVals) && dispVals.Count > 0 ? dispVals[0] : sam;
+                    var mail = entry.Attributes.TryGetValue("mail", out var mailVals) && mailVals.Count > 0 ? mailVals[0] : "";
 
                     if (!string.IsNullOrEmpty(sam))
                     {
@@ -872,27 +949,23 @@ public class LdapAuthService : ILdapAuthService
         return PasswordHasher.VerifyPassword("Admin@123456", config.FallbackAdminPasswordHash);
     }
 
-    private bool CheckUserGroupMembership(LdapConnection connection, LdapConfig config, string username)
+    private bool CheckUserGroupMembership(ILdapConnectionAdapter connection, LdapConfig config, string username)
     {
         try
         {
+            const int SizeLimit = 5;
             var safeUsername = SecurityValidator.EscapeLdapFilter(username);
             var filter = $"(&(objectCategory=person)(objectClass=user)(sAMAccountName={safeUsername}))";
-            var request = new SearchRequest(config.BaseDn, filter, SearchScope.Subtree, "memberOf")
-            {
-                SizeLimit = 5
-            };
-            var response = (SearchResponse)connection.SendRequest(request);
+            var entries = connection.Search(config.BaseDn, filter, SearchScope.Subtree, SizeLimit, "memberOf");
 
-            if (response.Entries.Count == 0) return false;
-            var entry = response.Entries[0];
-            var memberOf = entry.Attributes["memberOf"];
-            if (memberOf == null) return false;
+            if (entries.Count == 0) return false;
+            var entry = entries[0];
+            if (!entry.Attributes.TryGetValue("memberOf", out var memberOf) || memberOf.Count == 0) return false;
 
             var targetGroup = config.AdminGroup.Trim();
             for (int i = 0; i < memberOf.Count; i++)
             {
-                var groupDn = (memberOf[i]?.ToString() ?? "").Trim();
+                var groupDn = (memberOf[i] ?? "").Trim();
                 if (groupDn.Equals(targetGroup, StringComparison.OrdinalIgnoreCase) ||
                     groupDn.StartsWith($"CN={targetGroup},", StringComparison.OrdinalIgnoreCase))
                 {
@@ -905,34 +978,28 @@ public class LdapAuthService : ILdapAuthService
             if (string.IsNullOrEmpty(resolvedGroupDn))
             {
                 var safeGroup = SecurityValidator.EscapeLdapFilter(targetGroup);
-                var grpSearch = new SearchRequest(
+                var grpEntries = connection.Search(
                     config.BaseDn,
                     $"(&(objectCategory=group)(|(cn={safeGroup})(sAMAccountName={safeGroup})))",
                     SearchScope.Subtree,
-                    "distinguishedName")
+                    1,
+                    "distinguishedName");
+                if (grpEntries.Count > 0)
                 {
-                    SizeLimit = 1
-                };
-                var grpResp = (SearchResponse)connection.SendRequest(grpSearch);
-                if (grpResp.Entries.Count > 0)
-                {
-                    resolvedGroupDn = grpResp.Entries[0].DistinguishedName;
+                    resolvedGroupDn = grpEntries[0].DistinguishedName;
                 }
             }
 
             if (!string.IsNullOrWhiteSpace(resolvedGroupDn))
             {
                 var safeGroupDn = SecurityValidator.EscapeLdapFilter(resolvedGroupDn);
-                var nestedReq = new SearchRequest(
+                var nestedEntries = connection.Search(
                     config.BaseDn,
                     $"(&(objectCategory=person)(objectClass=user)(sAMAccountName={safeUsername})(memberOf:1.2.840.113556.1.4.1941:={safeGroupDn}))",
                     SearchScope.Subtree,
-                    "sAMAccountName")
-                {
-                    SizeLimit = 1
-                };
-                var nestedResp = (SearchResponse)connection.SendRequest(nestedReq);
-                return nestedResp.Entries.Count > 0;
+                    1,
+                    "sAMAccountName");
+                return nestedEntries.Count > 0;
             }
 
             return false;
