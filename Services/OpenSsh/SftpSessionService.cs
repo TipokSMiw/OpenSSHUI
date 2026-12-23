@@ -7,6 +7,7 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 using OpensshUI.Models;
 using OpensshUI.Services.Audit;
+using OpensshUI.Services.OpenSsh.Interop;
 using OpensshUI.Services.Security;
 
 namespace OpensshUI.Services.OpenSsh;
@@ -879,13 +880,13 @@ public class SftpSessionService : ISftpSessionService
         var list = new List<(int, string)>();
         if (parentPid <= 0) return list;
 
-        IntPtr snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        IntPtr snapshot = Win32TcpSessionInterop.CreateToolhelp32Snapshot(Win32TcpSessionInterop.TH32CS_SNAPPROCESS, 0);
         if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return list;
 
         try
         {
-            var pe = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32>() };
-            if (Process32First(snapshot, ref pe))
+            var pe = new Win32TcpSessionInterop.PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf<Win32TcpSessionInterop.PROCESSENTRY32>() };
+            if (Win32TcpSessionInterop.Process32First(snapshot, ref pe))
             {
                 do
                 {
@@ -893,7 +894,7 @@ public class SftpSessionService : ISftpSessionService
                     {
                         list.Add(((int)pe.th32ProcessID, pe.szExeFile));
                     }
-                } while (Process32Next(snapshot, ref pe));
+                } while (Win32TcpSessionInterop.Process32Next(snapshot, ref pe));
             }
         }
         catch (Exception ex)
@@ -902,7 +903,7 @@ public class SftpSessionService : ISftpSessionService
         }
         finally
         {
-            CloseHandle(snapshot);
+            Win32TcpSessionInterop.CloseHandle(snapshot);
         }
 
         return list;
@@ -912,23 +913,23 @@ public class SftpSessionService : ISftpSessionService
     {
         try
         {
-            IntPtr scm = OpenSCManager(null, null, SC_MANAGER_CONNECT);
+            IntPtr scm = Win32TcpSessionInterop.OpenSCManager(null, null, Win32TcpSessionInterop.SC_MANAGER_CONNECT);
             if (scm != IntPtr.Zero)
             {
                 try
                 {
-                    IntPtr svc = OpenService(scm, "sshd", SERVICE_QUERY_STATUS);
+                    IntPtr svc = Win32TcpSessionInterop.OpenService(scm, "sshd", Win32TcpSessionInterop.SERVICE_QUERY_STATUS);
                     if (svc != IntPtr.Zero)
                     {
                         try
                         {
-                            int size = Marshal.SizeOf<SERVICE_STATUS_PROCESS>();
+                            int size = Marshal.SizeOf<Win32TcpSessionInterop.SERVICE_STATUS_PROCESS>();
                             IntPtr buf = Marshal.AllocHGlobal(size);
                             try
                             {
-                                if (QueryServiceStatusEx(svc, 0, buf, (uint)size, out _))
+                                if (Win32TcpSessionInterop.QueryServiceStatusEx(svc, 0, buf, (uint)size, out _))
                                 {
-                                    var ssp = Marshal.PtrToStructure<SERVICE_STATUS_PROCESS>(buf);
+                                    var ssp = Marshal.PtrToStructure<Win32TcpSessionInterop.SERVICE_STATUS_PROCESS>(buf);
                                     return ssp.dwProcessId;
                                 }
                             }
@@ -939,13 +940,13 @@ public class SftpSessionService : ISftpSessionService
                         }
                         finally
                         {
-                            CloseServiceHandle(svc);
+                            Win32TcpSessionInterop.CloseServiceHandle(svc);
                         }
                     }
                 }
                 finally
                 {
-                    CloseServiceHandle(scm);
+                    Win32TcpSessionInterop.CloseServiceHandle(scm);
                 }
             }
         }
@@ -960,16 +961,16 @@ public class SftpSessionService : ISftpSessionService
     {
         try
         {
-            var row = new MIB_TCPROW
+            var row = new Win32TcpSessionInterop.MIB_TCPROW
             {
-                dwState = MIB_TCP_STATE_DELETE_TCB,
+                dwState = Win32TcpSessionInterop.MIB_TCP_STATE_DELETE_TCB,
                 dwLocalAddr = localAddr,
                 dwLocalPort = localPort,
                 dwRemoteAddr = remoteAddr,
                 dwRemotePort = remotePort
             };
 
-            uint ret = SetTcpEntry(ref row);
+            uint ret = Win32TcpSessionInterop.SetTcpEntry(ref row);
             if (ret == 0)
             {
                 _logger.LogInformation("Successfully reset TCP connection via SetTcpEntry (State=DELETE_TCB)");
@@ -991,7 +992,7 @@ public class SftpSessionService : ISftpSessionService
         IntPtr tokenHandle = IntPtr.Zero;
         try
         {
-            if (!OpenProcessToken(proc.Handle, TOKEN_QUERY, out tokenHandle))
+            if (!Win32TcpSessionInterop.OpenProcessToken(proc.Handle, Win32TcpSessionInterop.TOKEN_QUERY, out tokenHandle))
             {
                 return "Unknown";
             }
@@ -1008,139 +1009,12 @@ public class SftpSessionService : ISftpSessionService
             GC.KeepAlive(proc);
             if (tokenHandle != IntPtr.Zero)
             {
-                CloseHandle(tokenHandle);
+                Win32TcpSessionInterop.CloseHandle(tokenHandle);
             }
         }
     }
 
-    #region Win32 P/Invoke & TCP Helper
-
-    private const int AF_INET = 2;   // IPv4
-    private const int AF_INET6 = 23; // IPv6
-    private const uint ERROR_INSUFFICIENT_BUFFER = 122;
-    private const int TOKEN_QUERY = 0x0008;
-    private const uint MIB_TCP_STATE_DELETE_TCB = 12;
-    private const uint SC_MANAGER_CONNECT = 0x0001;
-    private const uint SERVICE_QUERY_STATUS = 0x0004;
-    private const uint TH32CS_SNAPPROCESS = 0x00000002;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MIB_TCPROW
-    {
-        public uint dwState;
-        public uint dwLocalAddr;
-        public uint dwLocalPort;
-        public uint dwRemoteAddr;
-        public uint dwRemotePort;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SERVICE_STATUS_PROCESS
-    {
-        public int dwServiceType;
-        public int dwCurrentState;
-        public int dwControlsAccepted;
-        public int dwWin32ExitCode;
-        public int dwServiceSpecificExitCode;
-        public int dwCheckPoint;
-        public int dwWaitHint;
-        public int dwProcessId;
-        public int dwServiceFlags;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct PROCESSENTRY32
-    {
-        public uint dwSize;
-        public uint cntUsage;
-        public uint th32ProcessID;
-        public IntPtr th32DefaultHeapID;
-        public uint th32ModuleID;
-        public uint cntThreads;
-        public uint th32ParentProcessID;
-        public int pcPriClassBase;
-        public uint dwFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string szExeFile;
-    }
-
-    [DllImport("iphlpapi.dll", SetLastError = true)]
-    private static extern uint SetTcpEntry(ref MIB_TCPROW pTcpRow);
-
-    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    private static extern IntPtr OpenSCManager(string? lpMachineName, string? lpDatabaseName, uint dwDesiredAccess);
-
-    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    private static extern IntPtr OpenService(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool QueryServiceStatusEx(IntPtr hService, int InfoLevel, IntPtr lpBuffer, uint cbBufSize, out uint pcbBytesNeeded);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool CloseServiceHandle(IntPtr hSCObject);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    private static extern bool Process32First(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    private static extern bool Process32Next(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool OpenProcessToken(IntPtr ProcessHandle, int DesiredAccess, out IntPtr TokenHandle);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr hObject);
-
-    [DllImport("iphlpapi.dll", SetLastError = true)]
-    private static extern uint GetExtendedTcpTable(
-        IntPtr pTcpTable,
-        ref int pdwSize,
-        bool bOrder,
-        int ulAf,
-        TCP_TABLE_CLASS TableClass,
-        uint Reserved);
-
-    private enum TCP_TABLE_CLASS
-    {
-        TCP_TABLE_BASIC_LISTENER,
-        TCP_TABLE_BASIC_CONNECTIONS,
-        TCP_TABLE_BASIC_ALL,
-        TCP_TABLE_OWNER_PID_LISTENER,
-        TCP_TABLE_OWNER_PID_CONNECTIONS,
-        TCP_TABLE_OWNER_PID_ALL,
-        TCP_TABLE_OWNER_MODULE_LISTENER,
-        TCP_TABLE_OWNER_MODULE_CONNECTIONS,
-        TCP_TABLE_OWNER_MODULE_ALL
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MIB_TCPROW_OWNER_PID
-    {
-        public uint state;
-        public uint localAddr;
-        public uint localPort;
-        public uint remoteAddr;
-        public uint remotePort;
-        public int owningPid;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MIB_TCP6ROW_OWNER_PID
-    {
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
-        public byte[] localAddr;
-        public uint localScopeId;
-        public uint localPort;
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
-        public byte[] remoteAddr;
-        public uint remoteScopeId;
-        public uint remotePort;
-        public uint state;
-        public int owningPid;
-    }
+    #region TCP Helper
 
     protected internal class TcpConnectionEntry
     {
@@ -1159,15 +1033,15 @@ public class SftpSessionService : ISftpSessionService
     protected internal virtual List<TcpConnectionEntry> GetTcpConnectionsWin32()
     {
         var entries = new List<TcpConnectionEntry>();
-        QueryTcpTableForAddressFamily(AF_INET, isIpv6: false, entries);
-        QueryTcpTableForAddressFamily(AF_INET6, isIpv6: true, entries);
+        QueryTcpTableForAddressFamily(Win32TcpSessionInterop.AF_INET, isIpv6: false, entries);
+        QueryTcpTableForAddressFamily(Win32TcpSessionInterop.AF_INET6, isIpv6: true, entries);
         return entries;
     }
 
     private static void QueryTcpTableForAddressFamily(int addressFamily, bool isIpv6, List<TcpConnectionEntry> entries)
     {
         int size = 0;
-        _ = GetExtendedTcpTable(IntPtr.Zero, ref size, true, addressFamily, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
+        _ = Win32TcpSessionInterop.GetExtendedTcpTable(IntPtr.Zero, ref size, true, addressFamily, Win32TcpSessionInterop.TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
         if (size < 4) return;
 
         for (int attempt = 0; attempt < 3; attempt++)
@@ -1177,8 +1051,8 @@ public class SftpSessionService : ISftpSessionService
             IntPtr buffer = Marshal.AllocHGlobal(allocSize);
             try
             {
-                uint ret = GetExtendedTcpTable(buffer, ref bufferSizeParam, true, addressFamily, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
-                if (ret == ERROR_INSUFFICIENT_BUFFER)
+                uint ret = Win32TcpSessionInterop.GetExtendedTcpTable(buffer, ref bufferSizeParam, true, addressFamily, Win32TcpSessionInterop.TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
+                if (ret == Win32TcpSessionInterop.ERROR_INSUFFICIENT_BUFFER)
                 {
                     size = Math.Max(size, bufferSizeParam);
                     continue;
@@ -1192,7 +1066,7 @@ public class SftpSessionService : ISftpSessionService
                 int numEntries = Marshal.ReadInt32(buffer);
                 if (numEntries <= 0) return;
 
-                int rowSize = isIpv6 ? Marshal.SizeOf<MIB_TCP6ROW_OWNER_PID>() : Marshal.SizeOf<MIB_TCPROW_OWNER_PID>();
+                int rowSize = isIpv6 ? Marshal.SizeOf<Win32TcpSessionInterop.MIB_TCP6ROW_OWNER_PID>() : Marshal.SizeOf<Win32TcpSessionInterop.MIB_TCPROW_OWNER_PID>();
                 long maxSafeEntries = Math.Max(0, (allocSize - 4L) / rowSize);
                 int safeCount = (int)Math.Min(numEntries, maxSafeEntries);
                 IntPtr rowPtr = IntPtr.Add(buffer, 4);
@@ -1201,7 +1075,7 @@ public class SftpSessionService : ISftpSessionService
                 {
                     if (!isIpv6)
                     {
-                        var row = Marshal.PtrToStructure<MIB_TCPROW_OWNER_PID>(rowPtr);
+                        var row = Marshal.PtrToStructure<Win32TcpSessionInterop.MIB_TCPROW_OWNER_PID>(rowPtr);
                         rowPtr = IntPtr.Add(rowPtr, rowSize);
 
                         ushort lPort = BinaryPrimitives.ReverseEndianness((ushort)(row.localPort & 0xFFFF));
@@ -1224,7 +1098,7 @@ public class SftpSessionService : ISftpSessionService
                     }
                     else
                     {
-                        var row = Marshal.PtrToStructure<MIB_TCP6ROW_OWNER_PID>(rowPtr);
+                        var row = Marshal.PtrToStructure<Win32TcpSessionInterop.MIB_TCP6ROW_OWNER_PID>(rowPtr);
                         rowPtr = IntPtr.Add(rowPtr, rowSize);
 
                         ushort lPort = BinaryPrimitives.ReverseEndianness((ushort)(row.localPort & 0xFFFF));

@@ -112,11 +112,13 @@ public class SecurityAndCompatibilityRemediationTests : IDisposable
     {
         var root = FindProjectRoot();
         var code = File.ReadAllText(Path.Combine(root, "Services", "OpenSsh", "WindowsUserManager.cs"));
+        var interopCode = File.ReadAllText(Path.Combine(root, "Services", "OpenSsh", "Interop", "Win32NetApiInterop.cs"));
 
         code.Should().NotContain("\"net.exe\"", "raw net.exe spawning exposes plaintext passwords in process command lines and fails on non-English Windows");
         code.Should().NotContain("The command completed", "parsing English net.exe footer fails on non-English Windows");
         code.Should().Contain("WellKnownSidType");
-        code.Should().Contain("netapi32.dll");
+        code.Should().Contain("Win32NetApiInterop");
+        interopCode.Should().Contain("netapi32.dll");
     }
 
     [Fact]

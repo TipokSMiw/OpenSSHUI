@@ -5,8 +5,8 @@ using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
 using OpensshUI.Models;
+using OpensshUI.Services.OpenSsh.Interop;
 using OpensshUI.Services.Security;
 
 namespace OpensshUI.Services.OpenSsh;
@@ -710,37 +710,6 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
         }
     }
 
-    private const uint GENERIC_WRITE = 0x40000000;
-    private const uint FILE_SHARE_READ = 0x00000001;
-    private const uint FILE_SHARE_WRITE = 0x00000002;
-    private const uint FILE_SHARE_DELETE = 0x00000004;
-    private const uint OPEN_EXISTING = 3;
-    private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
-    private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
-    private const uint FSCTL_SET_REPARSE_POINT = 0x000900A4;
-    private const uint IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003;
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(
-        string lpFileName,
-        uint dwDesiredAccess,
-        uint dwShareMode,
-        IntPtr lpSecurityAttributes,
-        uint dwCreationDisposition,
-        uint dwFlagsAndAttributes,
-        IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool DeviceIoControl(
-        SafeFileHandle hDevice,
-        uint dwIoControlCode,
-        byte[] lpInBuffer,
-        int nInBufferSize,
-        IntPtr lpOutBuffer,
-        int nOutBufferSize,
-        out int lpBytesReturned,
-        IntPtr lpOverlapped);
-
     private bool CreateDirectoryJunctionWin32(string canonicalLink, string canonicalTarget)
     {
         bool createdDir = false;
@@ -752,13 +721,13 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
                 createdDir = true;
             }
 
-            using var handle = CreateFileW(
+            using var handle = Win32ReparseInterop.CreateFileW(
                 canonicalLink,
-                GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                Win32ReparseInterop.GENERIC_WRITE,
+                Win32ReparseInterop.FILE_SHARE_READ | Win32ReparseInterop.FILE_SHARE_WRITE | Win32ReparseInterop.FILE_SHARE_DELETE,
                 IntPtr.Zero,
-                OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                Win32ReparseInterop.OPEN_EXISTING,
+                Win32ReparseInterop.FILE_FLAG_BACKUP_SEMANTICS | Win32ReparseInterop.FILE_FLAG_OPEN_REPARSE_POINT,
                 IntPtr.Zero);
 
             if (handle.IsInvalid)
@@ -777,7 +746,7 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
             int reparseDataLength = 8 + substituteBytes.Length + 2 + printBytes.Length + 2;
             var buffer = new byte[8 + reparseDataLength];
 
-            BitConverter.TryWriteBytes(buffer.AsSpan(0, 4), IO_REPARSE_TAG_MOUNT_POINT);
+            BitConverter.TryWriteBytes(buffer.AsSpan(0, 4), Win32ReparseInterop.IO_REPARSE_TAG_MOUNT_POINT);
             BitConverter.TryWriteBytes(buffer.AsSpan(4, 2), (ushort)reparseDataLength);
             BitConverter.TryWriteBytes(buffer.AsSpan(6, 2), (ushort)0); // Reserved
             BitConverter.TryWriteBytes(buffer.AsSpan(8, 2), (ushort)0); // SubstituteNameOffset
@@ -788,7 +757,7 @@ public class NtfsAclService : INtfsAclService, INativeAclProvisioner
             Buffer.BlockCopy(substituteBytes, 0, buffer, 16, substituteBytes.Length);
             Buffer.BlockCopy(printBytes, 0, buffer, 16 + substituteBytes.Length + 2, printBytes.Length);
 
-            if (!DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero))
+            if (!Win32ReparseInterop.DeviceIoControl(handle, Win32ReparseInterop.FSCTL_SET_REPARSE_POINT, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero))
             {
                 int err = Marshal.GetLastWin32Error();
                 _logger.LogError("DeviceIoControl(FSCTL_SET_REPARSE_POINT) failed creating junction from {Link} to {Target} (Win32 Error: {Error})", canonicalLink, canonicalTarget, err);

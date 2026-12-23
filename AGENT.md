@@ -6,7 +6,7 @@
 
 ## 1. Executive Summary & Project Overview (ภาพรวมโครงการ)
 
-**OpensshUI** เป็นเว็บแอปพลิเคชันที่พัฒนาด้วย **ASP.NET Core (.NET 10 LTS)** และ **Blazor Interactive Server** สำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows โดยเฉพาะ
+**OpensshUI** เป็นเว็บแอปพลิเคชันที่พัฒนาด้วย **ASP.NET Core (.NET 11)** และ **Blazor Interactive Server** สำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows โดยเฉพาะ
 
 ### Core Responsibilities (ขอบเขตหน้าที่หลัก)
 1. **User Management:** จัดการ Local Windows Users, การกำหนด Home Directory, Chroot Directory, และสถานะการเปิด/ปิดบัญชี
@@ -29,7 +29,7 @@
 โปรเจกต์นี้ใช้รูปแบบ **Hybrid Monolith (Clean Service Layer)** เพื่อความคล่องตัว ดูแลรักษาง่าย และไม่มีความซับซ้อนเกินจำเป็นของ Microservices หรือ Multi-project ที่แยกย่อยเกินไป
 
 ```
-OpensshUI (Root Project - net10.0-windows)
+OpensshUI (Root Solution: OpensshUI.slnx | Project - net11.0-windows)
 ├── Components/             # Blazor Interactive Server UI
 │   ├── Layout/             # MainLayout, EmptyLayout, NavMenu, Scoped CSS
 │   ├── Pages/              # Page components
@@ -61,6 +61,7 @@ OpensshUI (Root Project - net10.0-windows)
 │   ├── Files/              # ISecureFileBrowserService, SecureFileBrowserService
 │   ├── Groups/             # ISftpGroupService, SftpGroupService
 │   ├── OpenSsh/            # Core OpenSSH & OS Services
+│   │   ├── Interop/        # Isolated Win32 P/Invoke declarations (NetApi32, Reparse, TcpSession)
 │   │   ├── INtfsAclService.cs / NtfsAclService.cs             # Strict Chroot NTFS ACL & Junctions
 │   │   ├── ISshdConfigService.cs / SshdConfigService.cs       # Atomic sshd_config & syntax engine
 │   │   ├── ISshEventLogService.cs / SshEventLogService.cs     # Windows Event Log query & export
@@ -334,7 +335,7 @@ flowchart TD
 
 ### A04: Insecure Design & Password Policies
 - **SFTP Local Windows User Password Policy:** การสร้างหรือเปลี่ยนรหัสผ่านผู้ใช้ Local Windows User ใน `SecurityValidator.ValidateWindowsPassword` ต้องบังคับความยาวขั้นต่ำ **4 ตัวอักษรขึ้นไป** (minimum 4 characters, `password.Length < 4` ต้องถูกปฏิเสธ) และห้ามขึ้นต้นด้วย `/` หรือ `-` (ป้องกัน CLI switch injection ใน `net.exe`)
-- **Web Admin Password Policy:** รหัสผ่านผู้ดูแลระบบ Web Admin ใน `WebAdminService` ต้องมีความยาวขั้นต่ำ **8 ตัวอักษรขึ้นไป** และเข้ารหัสด้วย PBKDF2-SHA256 (100,000 iterations)
+- **Web Admin Password Policy:** รหัสผ่านผู้ดูแลระบบ Web Admin ใน `WebAdminService` ต้องมีความยาวขั้นต่ำ **8 ตัวอักษรขึ้นไป** และเข้ารหัสด้วย PBKDF2-SHA256 (600,000 iterations พร้อม Auto-Rehash)
 
 ### A05: Security Misconfiguration & HTTP Headers
 - ใน `Program.cs` ต้องแนบ HTTP Security Headers ในทุก HTTP Response เสมอ:

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Deploys the published .NET 10 OpensshUI web application to local IIS on Port 8080.
+    Deploys the published .NET 11 OpensshUI web application to local IIS on Port 8080.
 #>
 [CmdletBinding()]
 param(
@@ -23,7 +23,7 @@ if ([string]::IsNullOrWhiteSpace($TargetPath)) {
     $TargetPath = if (Test-Path "D:\") { "D:\inetpub\OpensshUI" } else { "C:\inetpub\OpensshUI" }
 }
 
-Write-Host "=== OpensshUI IIS Deployment (.NET 10 / Port $Port) ===" -ForegroundColor Cyan
+Write-Host "=== OpensshUI IIS Deployment (.NET 11 / Port $Port) ===" -ForegroundColor Cyan
 
 # 1. Verify IIS & ASP.NET Core Module v2
 $w3svc = Get-Service -Name "W3SVC" -ErrorAction SilentlyContinue
@@ -41,7 +41,7 @@ $ancmPaths = @(
     "$env:SystemRoot\system32\inetsrv\aspnetcorev2.dll"
 )
 if (-not ($ancmPaths | Where-Object { Test-Path $_ })) {
-    Write-Error "ASP.NET Core Module v2 (aspnetcorev2.dll) was not found. Please install .NET 10 Hosting Bundle and restart IIS."
+    Write-Error "ASP.NET Core Module v2 (aspnetcorev2.dll) was not found. Please install .NET 11 Hosting Bundle and restart IIS."
     exit 1
 }
 Write-Host "[1/6] IIS & ASP.NET Core Module v2 verified." -ForegroundColor Green

@@ -115,4 +115,43 @@ Comment: ""putty-test-key""
         var isInvalid = PasswordHasher.VerifyPassword("WrongPassword", hash);
         Assert.False(isInvalid);
     }
+
+    [Fact]
+    public void PasswordHasher_HashPassword_UsesOwasp600kIterations()
+    {
+        var password = "OwaspPassword!2026";
+        var hash = PasswordHasher.HashPassword(password);
+
+        Assert.StartsWith("600000.", hash);
+        Assert.True(PasswordHasher.VerifyPassword(password, hash));
+        Assert.False(PasswordHasher.NeedsRehash(hash));
+    }
+
+    [Fact]
+    public void PasswordHasher_VerifyPassword_SupportsLegacy100kHash_AndFlagsNeedsRehash()
+    {
+        var password = "LegacyPassword!2026";
+        var saltBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        var keyBytes = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            password,
+            saltBytes,
+            100_000,
+            System.Security.Cryptography.HashAlgorithmName.SHA256,
+            32);
+        var legacyHash = $"100000.{Convert.ToBase64String(saltBytes)}.{Convert.ToBase64String(keyBytes)}";
+
+        Assert.True(PasswordHasher.VerifyPassword(password, legacyHash));
+        Assert.True(PasswordHasher.NeedsRehash(legacyHash));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("invalid")]
+    [InlineData("600000.a.b")]
+    [InlineData("700000.a.b")]
+    public void PasswordHasher_NeedsRehash_ReturnsFalseForMalformedOrModernHashes(string? hash)
+    {
+        Assert.False(PasswordHasher.NeedsRehash(hash));
+    }
 }

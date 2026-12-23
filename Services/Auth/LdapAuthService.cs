@@ -434,6 +434,20 @@ public class LdapAuthService : ILdapAuthService
                     if (!string.IsNullOrEmpty(adminRecord.PasswordHash) && PasswordHasher.VerifyPassword(password, adminRecord.PasswordHash))
                     {
                         ResetLockoutForUser(rateLimitKey);
+                        if (PasswordHasher.NeedsRehash(adminRecord.PasswordHash))
+                        {
+                            var upgradedHash = PasswordHasher.HashPassword(password);
+                            adminRecord.PasswordHash = upgradedHash;
+
+                            if (string.Equals(adminRecord.Username, config.FallbackAdminUsername, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var ldapConfigToUpdate = await db.LdapConfigs.FirstOrDefaultAsync(c => c.Id == config.Id);
+                                if (ldapConfigToUpdate != null)
+                                {
+                                    ldapConfigToUpdate.FallbackAdminPasswordHash = upgradedHash;
+                                }
+                            }
+                        }
                         adminRecord.LastLoginAt = DateTime.UtcNow;
                         await db.SaveChangesAsync();
 
@@ -502,6 +516,16 @@ public class LdapAuthService : ILdapAuthService
             if (!hasActiveLocalSuperAdmin && PasswordHasher.VerifyPassword(password, config.FallbackAdminPasswordHash))
             {
                 ResetLockoutForUser(rateLimitKey);
+                if (PasswordHasher.NeedsRehash(config.FallbackAdminPasswordHash))
+                {
+                    await using var db = await _dbFactory.CreateDbContextAsync();
+                    var ldapConfigToUpdate = await db.LdapConfigs.FirstOrDefaultAsync(c => c.Id == config.Id);
+                    if (ldapConfigToUpdate != null)
+                    {
+                        ldapConfigToUpdate.FallbackAdminPasswordHash = PasswordHasher.HashPassword(password);
+                        await db.SaveChangesAsync();
+                    }
+                }
                 return new AuthResult
                 {
                     IsSuccess = true,

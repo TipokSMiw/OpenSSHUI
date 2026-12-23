@@ -316,4 +316,108 @@ public class WebAdminServiceTests : IDisposable
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain("ระงับการใช้งาน");
     }
+
+    private static string CreateLegacy100kHash(string password)
+    {
+        var saltBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        var keyBytes = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            password,
+            saltBytes,
+            100_000,
+            System.Security.Cryptography.HashAlgorithmName.SHA256,
+            32);
+        return $"100000.{Convert.ToBase64String(saltBytes)}.{Convert.ToBase64String(keyBytes)}";
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_LocalAdminWithLegacy100kHash_UpgradesHashTo600kInDatabase()
+    {
+        const string password = "LegacyLogin@2026";
+        var legacyHash = CreateLegacy100kHash(password);
+
+        await using (var db = await _dbFactory.CreateDbContextAsync())
+        {
+            db.LdapConfigs.Add(new LdapConfig
+            {
+                Id = 1,
+                Server = "127.0.0.1",
+                Port = 389,
+                Domain = "corp.local",
+                BaseDn = "DC=corp,DC=local",
+                AdminGroup = "SFTP-Admins",
+                FallbackAdminUsername = "admin",
+                FallbackAdminPasswordHash = legacyHash
+            });
+            db.WebAdminUsers.Add(new WebAdminUser
+            {
+                Username = "admin",
+                DisplayName = "Local Administrator",
+                AccountType = WebAdminType.Local,
+                PasswordHash = legacyHash,
+                Role = WebAdminRole.SuperAdmin,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow,
+                CreatedBy = "System"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var protection = Substitute.For<IProtectionService>();
+        var authService = new LdapAuthService(_dbFactory, protection, NullLogger<LdapAuthService>.Instance);
+
+        var result = await authService.AuthenticateAsync("admin", password);
+
+        result.IsSuccess.Should().BeTrue();
+
+        await using (var db = await _dbFactory.CreateDbContextAsync())
+        {
+            var admin = await db.WebAdminUsers.FirstAsync(u => u.Username == "admin");
+            admin.PasswordHash.Should().StartWith("600000.");
+            PasswordHasher.VerifyPassword(password, admin.PasswordHash!).Should().BeTrue();
+
+            var cfg = await db.LdapConfigs.FirstAsync(c => c.Id == 1);
+            cfg.FallbackAdminPasswordHash.Should().StartWith("600000.");
+            PasswordHasher.VerifyPassword(password, cfg.FallbackAdminPasswordHash).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_FallbackDisasterRecoveryWithLegacy100kHash_UpgradesHashTo600k()
+    {
+        const string password = "RecoveryLegacy@2026";
+        var legacyHash = CreateLegacy100kHash(password);
+
+        await using (var db = await _dbFactory.CreateDbContextAsync())
+        {
+            db.LdapConfigs.Add(new LdapConfig
+            {
+                Id = 1,
+                Server = "127.0.0.1",
+                Port = 389,
+                Domain = "corp.local",
+                BaseDn = "DC=corp,DC=local",
+                AdminGroup = "SFTP-Admins",
+                FallbackAdminUsername = "recovery_admin",
+                FallbackAdminPasswordHash = legacyHash
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var protection = Substitute.For<IProtectionService>();
+        var authService = new LdapAuthService(_dbFactory, protection, NullLogger<LdapAuthService>.Instance);
+
+        var result = await authService.AuthenticateAsync("recovery_admin", password);
+        result.IsSuccess.Should().BeTrue();
+
+        await using (var db = await _dbFactory.CreateDbContextAsync())
+        {
+            var cfg = await db.LdapConfigs.FirstAsync(c => c.Id == 1);
+            cfg.FallbackAdminPasswordHash.Should().StartWith("600000.");
+            PasswordHasher.VerifyPassword(password, cfg.FallbackAdminPasswordHash).Should().BeTrue();
+        }
+
+        // Subsequent login still works with upgraded hash
+        var secondResult = await authService.AuthenticateAsync("recovery_admin", password);
+        secondResult.IsSuccess.Should().BeTrue();
+    }
 }

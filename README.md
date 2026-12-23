@@ -8,7 +8,7 @@
 
 ## English
 
-**OpensshUI** is a web administration portal for **Windows OpenSSH SFTP Server**, built with **ASP.NET Core (.NET 8)** and **Blazor Interactive Server**.
+**OpensshUI** is a web administration portal for **Windows OpenSSH SFTP Server**, built with **ASP.NET Core (.NET 11)** and **Blazor Interactive Server**.
 
 ### Key Features
 
@@ -64,7 +64,7 @@ dotnet publish OpensshUI.csproj -c Release -o ./publish
 
 ## ภาษาไทย
 
-**OpensshUI** เป็นเว็บแอปพลิเคชันสำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows พัฒนาด้วย **ASP.NET Core (.NET 8)** และ **Blazor Interactive Server**
+**OpensshUI** เป็นเว็บแอปพลิเคชันสำหรับบริหารจัดการ Windows OpenSSH SFTP Server บนระบบปฏิบัติการ Windows พัฒนาด้วย **ASP.NET Core (.NET 11)** และ **Blazor Interactive Server**
 
 ### ฟีเจอร์หลัก (Key Features)
 

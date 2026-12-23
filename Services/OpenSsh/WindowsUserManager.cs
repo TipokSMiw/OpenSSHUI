@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
+using OpensshUI.Services.OpenSsh.Interop;
 using OpensshUI.Services.Security;
 
 namespace OpensshUI.Services.OpenSsh;
@@ -149,7 +150,7 @@ public class WindowsUserManager : IWindowsUserManager
                 : SecurityValidator.SanitizeSingleLine(comment);
 
             uint addStatus = _backend.AddLocalGroup(cleanGroup, safeComment);
-            if (addStatus == NERR_Success || addStatus == NERR_GroupExists || addStatus == ERROR_ALIAS_EXISTS)
+            if (addStatus == Win32NetApiInterop.NERR_Success || addStatus == Win32NetApiInterop.NERR_GroupExists || addStatus == Win32NetApiInterop.ERROR_ALIAS_EXISTS)
             {
                 return true;
             }
@@ -178,7 +179,7 @@ public class WindowsUserManager : IWindowsUserManager
             }
 
             uint status = _backend.DeleteLocalGroup(cleanGroup);
-            return status == NERR_Success || status == NERR_GroupNotFound || status == ERROR_NO_SUCH_ALIAS;
+            return status == Win32NetApiInterop.NERR_Success || status == Win32NetApiInterop.NERR_GroupNotFound || status == Win32NetApiInterop.ERROR_NO_SUCH_ALIAS;
         }
         catch (Exception ex)
         {
@@ -199,15 +200,15 @@ public class WindowsUserManager : IWindowsUserManager
         try
         {
             uint status = _backend.AddMemberToLocalGroup(cleanGroup, cleanUser);
-            if (status == NERR_Success || status == ERROR_MEMBER_IN_ALIAS)
+            if (status == Win32NetApiInterop.NERR_Success || status == Win32NetApiInterop.ERROR_MEMBER_IN_ALIAS)
             {
                 return true;
             }
 
-            if ((status == NERR_GroupNotFound || status == ERROR_NO_SUCH_ALIAS) && EnsureLocalGroup(cleanGroup))
+            if ((status == Win32NetApiInterop.NERR_GroupNotFound || status == Win32NetApiInterop.ERROR_NO_SUCH_ALIAS) && EnsureLocalGroup(cleanGroup))
             {
                 status = _backend.AddMemberToLocalGroup(cleanGroup, cleanUser);
-                return status == NERR_Success || status == ERROR_MEMBER_IN_ALIAS;
+                return status == Win32NetApiInterop.NERR_Success || status == Win32NetApiInterop.ERROR_MEMBER_IN_ALIAS;
             }
 
             _logger.LogWarning("NetLocalGroupAddMembers failed adding {User} to {Group} with code {Code}", cleanUser, cleanGroup, status);
@@ -232,7 +233,7 @@ public class WindowsUserManager : IWindowsUserManager
         try
         {
             uint status = _backend.RemoveMemberFromLocalGroup(cleanGroup, cleanUser);
-            return status == NERR_Success || status == ERROR_MEMBER_NOT_IN_ALIAS || status == NERR_GroupNotFound || status == ERROR_NO_SUCH_ALIAS;
+            return status == Win32NetApiInterop.NERR_Success || status == Win32NetApiInterop.ERROR_MEMBER_NOT_IN_ALIAS || status == Win32NetApiInterop.NERR_GroupNotFound || status == Win32NetApiInterop.ERROR_NO_SUCH_ALIAS;
         }
         catch (Exception ex)
         {
@@ -337,7 +338,7 @@ public class WindowsUserManager : IWindowsUserManager
             bool userExists = _backend.TryGetUserFlags(cleanUser, out uint existingFlags);
             if (!userExists)
             {
-                existingFlags = UF_SCRIPT | UF_NORMAL_ACCOUNT;
+                existingFlags = Win32NetApiInterop.UF_SCRIPT | Win32NetApiInterop.UF_NORMAL_ACCOUNT;
             }
 
             if (!userExists)
@@ -349,9 +350,9 @@ public class WindowsUserManager : IWindowsUserManager
                     return false;
                 }
 
-                uint flags = UF_SCRIPT | UF_NORMAL_ACCOUNT | (isActive ? 0u : UF_ACCOUNTDISABLE);
+                uint flags = Win32NetApiInterop.UF_SCRIPT | Win32NetApiInterop.UF_NORMAL_ACCOUNT | (isActive ? 0u : Win32NetApiInterop.UF_ACCOUNTDISABLE);
                 uint createStatus = _backend.CreateUser(cleanUser, password, "SFTP User", flags);
-                if (createStatus != NERR_Success)
+                if (createStatus != Win32NetApiInterop.NERR_Success)
                 {
                     _logger.LogError("NetUserAdd failed creating Windows user {Username} with code {Code}", cleanUser, createStatus);
                     return false;
@@ -369,7 +370,7 @@ public class WindowsUserManager : IWindowsUserManager
                     }
 
                     uint pwdStatus = _backend.SetUserPassword(cleanUser, password);
-                    if (pwdStatus != NERR_Success)
+                    if (pwdStatus != Win32NetApiInterop.NERR_Success)
                     {
                         _logger.LogError("NetUserSetInfo(1003) failed updating password for {Username} with code {Code}", cleanUser, pwdStatus);
                         return false;
@@ -377,11 +378,11 @@ public class WindowsUserManager : IWindowsUserManager
                 }
 
                 uint updatedFlags = isActive
-                    ? (existingFlags & ~UF_ACCOUNTDISABLE)
-                    : (existingFlags | UF_ACCOUNTDISABLE);
+                    ? (existingFlags & ~Win32NetApiInterop.UF_ACCOUNTDISABLE)
+                    : (existingFlags | Win32NetApiInterop.UF_ACCOUNTDISABLE);
 
                 uint flagStatus = _backend.SetUserFlags(cleanUser, updatedFlags);
-                if (flagStatus != NERR_Success)
+                if (flagStatus != Win32NetApiInterop.NERR_Success)
                 {
                     _logger.LogError("NetUserSetInfo(1008) failed updating active flag for {Username} with code {Code}", cleanUser, flagStatus);
                     return false;
@@ -413,7 +414,7 @@ public class WindowsUserManager : IWindowsUserManager
         try
         {
             uint status = _backend.DeleteUser(cleanUser);
-            return status == NERR_Success;
+            return status == Win32NetApiInterop.NERR_Success;
         }
         catch (Exception ex)
         {
@@ -433,29 +434,29 @@ public class WindowsUserManager : IWindowsUserManager
 
         public bool LocalGroupExists(string groupName)
         {
-            uint getStatus = NetLocalGroupGetInfo(null, groupName, 0, out IntPtr bufPtr);
-            if (bufPtr != IntPtr.Zero) _ = NetApiBufferFree(bufPtr);
-            return getStatus == NERR_Success;
+            uint getStatus = Win32NetApiInterop.NetLocalGroupGetInfo(null, groupName, 0, out IntPtr bufPtr);
+            if (bufPtr != IntPtr.Zero) _ = Win32NetApiInterop.NetApiBufferFree(bufPtr);
+            return getStatus == Win32NetApiInterop.NERR_Success;
         }
 
         public uint AddLocalGroup(string groupName, string? comment)
         {
-            var info = new LOCALGROUP_INFO_1 { lgrpi1_name = groupName, lgrpi1_comment = comment };
-            return NetLocalGroupAdd(null, 1, ref info, out _);
+            var info = new Win32NetApiInterop.LOCALGROUP_INFO_1 { lgrpi1_name = groupName, lgrpi1_comment = comment };
+            return Win32NetApiInterop.NetLocalGroupAdd(null, 1, ref info, out _);
         }
 
-        public uint DeleteLocalGroup(string groupName) => NetLocalGroupDel(null, groupName);
+        public uint DeleteLocalGroup(string groupName) => Win32NetApiInterop.NetLocalGroupDel(null, groupName);
 
         public uint AddMemberToLocalGroup(string groupName, string username)
         {
-            var memberInfo = new LOCALGROUP_MEMBERS_INFO_3 { lgrmi3_domainandname = username };
-            return NetLocalGroupAddMembers(null, groupName, 3, ref memberInfo, 1);
+            var memberInfo = new Win32NetApiInterop.LOCALGROUP_MEMBERS_INFO_3 { lgrmi3_domainandname = username };
+            return Win32NetApiInterop.NetLocalGroupAddMembers(null, groupName, 3, ref memberInfo, 1);
         }
 
         public uint RemoveMemberFromLocalGroup(string groupName, string username)
         {
-            var memberInfo = new LOCALGROUP_MEMBERS_INFO_3 { lgrmi3_domainandname = username };
-            return NetLocalGroupDelMembers(null, groupName, 3, ref memberInfo, 1);
+            var memberInfo = new Win32NetApiInterop.LOCALGROUP_MEMBERS_INFO_3 { lgrmi3_domainandname = username };
+            return Win32NetApiInterop.NetLocalGroupDelMembers(null, groupName, 3, ref memberInfo, 1);
         }
 
         public List<string> GetLocalGroupMembers(string groupName)
@@ -470,17 +471,17 @@ public class WindowsUserManager : IWindowsUserManager
                     IntPtr bufPtr = IntPtr.Zero;
                     try
                     {
-                        status = NetLocalGroupGetMembers(
-                            null, groupName, 3, out bufPtr, MAX_PREFERRED_LENGTH,
+                        status = Win32NetApiInterop.NetLocalGroupGetMembers(
+                            null, groupName, 3, out bufPtr, Win32NetApiInterop.MAX_PREFERRED_LENGTH,
                             out uint entriesRead, out _, ref resumeHandle);
 
-                        if ((status == NERR_Success || status == ERROR_MORE_DATA) && bufPtr != IntPtr.Zero && entriesRead > 0)
+                        if ((status == Win32NetApiInterop.NERR_Success || status == Win32NetApiInterop.ERROR_MORE_DATA) && bufPtr != IntPtr.Zero && entriesRead > 0)
                         {
-                            int structSize = Marshal.SizeOf<LOCALGROUP_MEMBERS_INFO_3>();
+                            int structSize = Marshal.SizeOf<Win32NetApiInterop.LOCALGROUP_MEMBERS_INFO_3>();
                             for (uint i = 0; i < entriesRead; i++)
                             {
                                 IntPtr itemPtr = IntPtr.Add(bufPtr, (int)(i * structSize));
-                                var item = Marshal.PtrToStructure<LOCALGROUP_MEMBERS_INFO_3>(itemPtr);
+                                var item = Marshal.PtrToStructure<Win32NetApiInterop.LOCALGROUP_MEMBERS_INFO_3>(itemPtr);
                                 if (!string.IsNullOrWhiteSpace(item.lgrmi3_domainandname))
                                 {
                                     members.Add(item.lgrmi3_domainandname.Trim());
@@ -490,10 +491,10 @@ public class WindowsUserManager : IWindowsUserManager
                     }
                     finally
                     {
-                        if (bufPtr != IntPtr.Zero) _ = NetApiBufferFree(bufPtr);
+                        if (bufPtr != IntPtr.Zero) _ = Win32NetApiInterop.NetApiBufferFree(bufPtr);
                     }
                 }
-                while (status == ERROR_MORE_DATA);
+                while (status == Win32NetApiInterop.ERROR_MORE_DATA);
             }
             catch (Exception ex)
             {
@@ -504,21 +505,21 @@ public class WindowsUserManager : IWindowsUserManager
 
         public bool UserExists(string username)
         {
-            uint status = NetUserGetInfo(null, username, 0, out IntPtr bufPtr);
-            if (bufPtr != IntPtr.Zero) _ = NetApiBufferFree(bufPtr);
-            return status == NERR_Success;
+            uint status = Win32NetApiInterop.NetUserGetInfo(null, username, 0, out IntPtr bufPtr);
+            if (bufPtr != IntPtr.Zero) _ = Win32NetApiInterop.NetApiBufferFree(bufPtr);
+            return status == Win32NetApiInterop.NERR_Success;
         }
 
         public bool TryGetUserFlags(string username, out uint flags)
         {
-            flags = UF_SCRIPT | UF_NORMAL_ACCOUNT;
+            flags = Win32NetApiInterop.UF_SCRIPT | Win32NetApiInterop.UF_NORMAL_ACCOUNT;
             IntPtr existingPtr = IntPtr.Zero;
             try
             {
-                uint infoStatus = NetUserGetInfo(null, username, 1, out existingPtr);
-                if (infoStatus == NERR_Success && existingPtr != IntPtr.Zero)
+                uint infoStatus = Win32NetApiInterop.NetUserGetInfo(null, username, 1, out existingPtr);
+                if (infoStatus == Win32NetApiInterop.NERR_Success && existingPtr != IntPtr.Zero)
                 {
-                    var existingInfo = Marshal.PtrToStructure<USER_INFO_1>(existingPtr);
+                    var existingInfo = Marshal.PtrToStructure<Win32NetApiInterop.USER_INFO_1>(existingPtr);
                     flags = existingInfo.usri1_flags;
                     return true;
                 }
@@ -526,39 +527,39 @@ public class WindowsUserManager : IWindowsUserManager
             }
             finally
             {
-                if (existingPtr != IntPtr.Zero) _ = NetApiBufferFree(existingPtr);
+                if (existingPtr != IntPtr.Zero) _ = Win32NetApiInterop.NetApiBufferFree(existingPtr);
             }
         }
 
         public uint CreateUser(string username, string password, string comment, uint flags)
         {
-            var userInfo = new USER_INFO_1
+            var userInfo = new Win32NetApiInterop.USER_INFO_1
             {
                 usri1_name = username,
                 usri1_password = password,
                 usri1_password_age = 0,
-                usri1_priv = USER_PRIV_USER,
+                usri1_priv = Win32NetApiInterop.USER_PRIV_USER,
                 usri1_home_dir = null,
                 usri1_comment = comment,
                 usri1_flags = flags,
                 usri1_script_path = null
             };
-            return NetUserAdd(null, 1, ref userInfo, out _);
+            return Win32NetApiInterop.NetUserAdd(null, 1, ref userInfo, out _);
         }
 
         public uint SetUserPassword(string username, string password)
         {
-            var pwdInfo = new USER_INFO_1003 { usri1003_password = password };
-            return NetUserSetInfo(null, username, 1003, ref pwdInfo, out _);
+            var pwdInfo = new Win32NetApiInterop.USER_INFO_1003 { usri1003_password = password };
+            return Win32NetApiInterop.NetUserSetInfo(null, username, 1003, ref pwdInfo, out _);
         }
 
         public uint SetUserFlags(string username, uint flags)
         {
-            var flagsInfo = new USER_INFO_1008 { usri1008_flags = flags };
-            return NetUserSetInfo(null, username, 1008, ref flagsInfo, out _);
+            var flagsInfo = new Win32NetApiInterop.USER_INFO_1008 { usri1008_flags = flags };
+            return Win32NetApiInterop.NetUserSetInfo(null, username, 1008, ref flagsInfo, out _);
         }
 
-        public uint DeleteUser(string username) => NetUserDel(null, username);
+        public uint DeleteUser(string username) => Win32NetApiInterop.NetUserDel(null, username);
 
         public bool TryGetUserLocalGroups(string username, out List<string> groups)
         {
@@ -566,19 +567,19 @@ public class WindowsUserManager : IWindowsUserManager
             IntPtr bufPtr = IntPtr.Zero;
             try
             {
-                uint status = NetUserGetLocalGroups(
-                    null, username, 0, LG_INCLUDE_INDIRECT,
-                    out bufPtr, MAX_PREFERRED_LENGTH, out uint entriesRead, out _);
+                uint status = Win32NetApiInterop.NetUserGetLocalGroups(
+                    null, username, 0, Win32NetApiInterop.LG_INCLUDE_INDIRECT,
+                    out bufPtr, Win32NetApiInterop.MAX_PREFERRED_LENGTH, out uint entriesRead, out _);
 
-                if (status != NERR_Success) return false;
+                if (status != Win32NetApiInterop.NERR_Success) return false;
 
                 if (bufPtr != IntPtr.Zero && entriesRead > 0)
                 {
-                    int structSize = Marshal.SizeOf<LOCALGROUP_USERS_INFO_0>();
+                    int structSize = Marshal.SizeOf<Win32NetApiInterop.LOCALGROUP_USERS_INFO_0>();
                     for (uint i = 0; i < entriesRead; i++)
                     {
                         IntPtr itemPtr = IntPtr.Add(bufPtr, (int)(i * structSize));
-                        var info = Marshal.PtrToStructure<LOCALGROUP_USERS_INFO_0>(itemPtr);
+                        var info = Marshal.PtrToStructure<Win32NetApiInterop.LOCALGROUP_USERS_INFO_0>(itemPtr);
                         if (!string.IsNullOrWhiteSpace(info.lgrui0_name))
                         {
                             groups.Add(info.lgrui0_name.Trim());
@@ -589,167 +590,8 @@ public class WindowsUserManager : IWindowsUserManager
             }
             finally
             {
-                if (bufPtr != IntPtr.Zero) _ = NetApiBufferFree(bufPtr);
+                if (bufPtr != IntPtr.Zero) _ = Win32NetApiInterop.NetApiBufferFree(bufPtr);
             }
         }
     }
-
-    #region Win32 NetApi32 P/Invoke
-
-    private const uint NERR_Success = 0;
-    private const uint ERROR_MORE_DATA = 234;
-    private const uint ERROR_NO_SUCH_ALIAS = 1376;
-    private const uint ERROR_MEMBER_NOT_IN_ALIAS = 1377;
-    private const uint ERROR_MEMBER_IN_ALIAS = 1378;
-    private const uint ERROR_ALIAS_EXISTS = 1379;
-    private const uint NERR_GroupExists = 2223;
-    private const uint NERR_GroupNotFound = 2220;
-    private const uint MAX_PREFERRED_LENGTH = 0xFFFFFFFF;
-    private const uint LG_INCLUDE_INDIRECT = 0x0001;
-
-    private const uint USER_PRIV_USER = 1;
-    private const uint UF_SCRIPT = 0x0001;
-    private const uint UF_ACCOUNTDISABLE = 0x0002;
-    private const uint UF_NORMAL_ACCOUNT = 0x0200;
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct USER_INFO_1
-    {
-        [MarshalAs(UnmanagedType.LPWStr)] public string usri1_name;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? usri1_password;
-        public uint usri1_password_age;
-        public uint usri1_priv;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? usri1_home_dir;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? usri1_comment;
-        public uint usri1_flags;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? usri1_script_path;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct USER_INFO_1003
-    {
-        [MarshalAs(UnmanagedType.LPWStr)] public string usri1003_password;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct USER_INFO_1008
-    {
-        public uint usri1008_flags;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct LOCALGROUP_INFO_1
-    {
-        [MarshalAs(UnmanagedType.LPWStr)] public string lgrpi1_name;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? lgrpi1_comment;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct LOCALGROUP_MEMBERS_INFO_3
-    {
-        [MarshalAs(UnmanagedType.LPWStr)] public string lgrmi3_domainandname;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct LOCALGROUP_USERS_INFO_0
-    {
-        [MarshalAs(UnmanagedType.LPWStr)] public string lgrui0_name;
-    }
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetUserGetInfo(
-        string? servername,
-        string username,
-        uint level,
-        out IntPtr bufptr);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetUserAdd(
-        string? servername,
-        uint level,
-        ref USER_INFO_1 buf,
-        out uint parm_err);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetUserSetInfo(
-        string? servername,
-        string username,
-        uint level,
-        ref USER_INFO_1003 buf,
-        out uint parm_err);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetUserSetInfo(
-        string? servername,
-        string username,
-        uint level,
-        ref USER_INFO_1008 buf,
-        out uint parm_err);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetUserDel(
-        string? servername,
-        string username);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetUserGetLocalGroups(
-        string? servername,
-        string username,
-        uint level,
-        uint flags,
-        out IntPtr bufptr,
-        uint prefmaxlen,
-        out uint entriesread,
-        out uint totalentries);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetLocalGroupGetInfo(
-        string? servername,
-        string groupname,
-        uint level,
-        out IntPtr bufptr);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetLocalGroupAdd(
-        string? servername,
-        uint level,
-        ref LOCALGROUP_INFO_1 buf,
-        out uint parm_err);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetLocalGroupDel(
-        string? servername,
-        string groupname);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetLocalGroupAddMembers(
-        string? servername,
-        string groupname,
-        uint level,
-        ref LOCALGROUP_MEMBERS_INFO_3 buf,
-        uint totalentries);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetLocalGroupDelMembers(
-        string? servername,
-        string groupname,
-        uint level,
-        ref LOCALGROUP_MEMBERS_INFO_3 buf,
-        uint totalentries);
-
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint NetLocalGroupGetMembers(
-        string? servername,
-        string localgroupname,
-        uint level,
-        out IntPtr bufptr,
-        uint prefmaxlen,
-        out uint entriesread,
-        out uint totalentries,
-        ref IntPtr resumehandle);
-
-    [DllImport("netapi32.dll")]
-    private static extern uint NetApiBufferFree(IntPtr Buffer);
-
-    #endregion
 }

@@ -6,7 +6,7 @@ public static class PasswordHasher
 {
     private const int SaltSize = 16; // 128 bit
     private const int KeySize = 32;  // 256 bit
-    private const int Iterations = 100000;
+    public const int CurrentIterations = 600_000;
 
     public static string HashPassword(string password)
     {
@@ -14,14 +14,24 @@ public static class PasswordHasher
         var keyBytes = Rfc2898DeriveBytes.Pbkdf2(
             password,
             saltBytes,
-            Iterations,
+            CurrentIterations,
             HashAlgorithmName.SHA256,
             KeySize);
 
         var key = Convert.ToBase64String(keyBytes);
         var salt = Convert.ToBase64String(saltBytes);
 
-        return $"{Iterations}.{salt}.{key}";
+        return $"{CurrentIterations}.{salt}.{key}";
+    }
+
+    public static bool NeedsRehash(string? hashedPassword)
+    {
+        if (string.IsNullOrWhiteSpace(hashedPassword)) return false;
+
+        var parts = hashedPassword.Split('.', 3);
+        if (parts.Length != 3) return false;
+
+        return int.TryParse(parts[0], out var iterations) && iterations < CurrentIterations;
     }
 
     public static bool VerifyPassword(string password, string hashedPassword)
